@@ -344,7 +344,7 @@ An on-path branch may resolve before an older instruction has retired. If that b
 
 ### Experiment with a five-iteration loop
 
-Open **Case studies → Branch prediction** or use `samples/branch.asm`. The loop starts at five and decrements a counter. The five actual outcomes are taken, taken, taken, taken, fall-through. Every completed run ends with `R1 = 0`, `R2 = 10`, `R3 = 10`, and 19 retired instructions.
+Use `samples/branch.asm` in the CLI or load **Branch misprediction** in the simulator. The loop starts at five and decrements a counter. The five actual outcomes are taken, taken, taken, taken, fall-through. Every completed run ends with `R1 = 0`, `R2 = 10`, `R3 = 10`, and 19 retired instructions.
 
 | Predictor | Cycles | Correct retired branches | Squashed instructions |
 | --- | --- | --- | --- |
@@ -395,7 +395,7 @@ For **Long-latency load**, the first store writes 9 to word 12. The first load f
 | Miss latency 8 | 18 | 19 | 24 | One miss and one hit |
 | Miss latency 16 | 26 | 27 | 32 | One miss and one hit |
 
-**Case studies → Memory latency** uses the program below to show independent issue during a cold miss. The `MUL` and the `ADDI` depend on `R2` and `R3`, while the final `ADD` needs the slow load result as well. [Case study source](../samples/load-overlap.asm)
+Paste the program below into **Analyze my program** to see independent issue during a cold miss. The `MUL` and the `ADDI` depend on `R2` and `R3`, while the final `ADD` needs the slow load result as well. [Example source](../samples/load-overlap.asm)
 
 ```asm
 LD   R1, [R0 + 12]
@@ -464,7 +464,7 @@ node --input-type=module -e '
 | Appearance | Switch light/dark themes. The browser remembers the choice locally |
 | Configuration | Adjust widths, buffers, resources, latencies, predictor, and cycle limit. Applying it generates a fresh trace. Reduced motion is available here and the interface respects the OS preference |
 | Compare runs | Run the same source under two visible configurations. Compare totals, select a timeline cell, and read the corresponding events |
-| Case studies | Read the exact assembly and settings for both runs, then select a key moment in the trace. **Open Run A in simulator** and **Open Run B in simulator** load the corresponding program and settings |
+| Analyze my program | Assemble your source to see recorded waits, cache misses, and branch recovery. Jump to a finding in the simulator, or run a suggested experiment with the same assembly and one adjusted setting |
 
 Keyboard controls include **Left Arrow** and **Right Arrow** for stepping, **Home** for reset, **Space** for run/pause when focus is outside a control that handles Space, and **Escape** to close a dialog. The keyboard button in the top bar lists shortcuts. Backward stepping selects an earlier snapshot from the completed trace, so it can recover the precise displayed state of speculative work before a branch recovery.
 
@@ -478,7 +478,7 @@ Keyboard controls include **Left Arrow** and **Right Arrow** for stepping, **Hom
 
 The comparison detects the first distinct issue, retire, cache, recovery, or fault signal, or the first cycle available in only one trace. Each signal uses its event type and the instruction's PC and opcode, plus cache and squash details where relevant. Internal differences such as a rename-map change can happen before the first comparison marker. For same-source comparisons, verify key final values as well as timing. For different-source comparisons, decide which outputs should be equivalent.
 
-| Case study or preset | What to vary | Observed result at stated settings |
+| Experiment or preset | What to vary | Observed result at stated settings |
 | --- | --- | --- |
 | Dependencies | Compare the built-in serial source with the two-chain source | Both produce `R7 = 28`. Serial takes 20 cycles and retires 8. Two-chain takes 16 cycles and retires 9. Intermediate registers differ by construction |
 | Branch prediction | Compare the same loop with `taken` and `not-taken` | 26 vs. 41 cycles. Both retire 19. See the resolution and squash counts in section 8 |
@@ -654,7 +654,7 @@ Event types currently include `predict`, `issue`, `stall`, `forward`, `retire`, 
 | Request | Result |
 | --- | --- |
 | `GET /` | Workbench HTML |
-| `GET /api/samples` | Sample metadata plus assembly text, including companion case-study sources |
+| `GET /api/samples` | Sample metadata plus assembly text, for the simulator presets |
 | `POST /api/simulate` | Native trace for a JSON body with a `source` string and optional `config` object |
 | `GET /model.md` | Compact technical notes as plain text |
 
@@ -752,7 +752,7 @@ The simulated machine and the host machine operate at different levels. The host
 
 ### Add a sample program
 
-Write a bounded `.asm` file in `samples/`. Give it a distinctive experiment, a short comment, and a final output you can verify. Run the CLI on it first. Add corresponding metadata in `samples/catalog.json` and restart the server. A catalog entry can carry a preset configuration override. Mark an entry `hidden` when it serves as a companion program for a case study without cluttering the preset list. Use the existing entries as templates. [Catalog](../samples/catalog.json)
+Write a bounded `.asm` file in `samples/`. Give it a distinctive experiment, a short comment, and a final output you can verify. Run the CLI on it first. Add corresponding metadata in `samples/catalog.json` and restart the server. A catalog entry can carry a preset configuration override. Use the existing entries as templates. [Catalog](../samples/catalog.json)
 
 ### Add an instruction
 

@@ -12,6 +12,8 @@ npm run dev
 
 Open [http://127.0.0.1:3000](http://127.0.0.1:3000). The simulator opens on cycle 8 of Independent execution so you can inspect live instructions immediately. Reset starts at cycle zero. Use the appearance control in the sidebar to switch between light and dark, and use Configuration to adjust the core or reduce motion.
 
+**Analyze my program** explains waits and other events in the assembly you enter. If the trace points to a useful experiment, you can compare your original run with a second run that changes one simulator setting.
+
 The website replays snapshots from the same executable as the command-line simulator. The local Node server serves the UI and passes assembly to that executable.
 
 ## CLI

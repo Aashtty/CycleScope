@@ -1,4 +1,5 @@
 import { icon } from './icons.js';
+import { analyzeTrace } from './analysis.js';
 
 const $ = id => document.getElementById(id);
 const stageNames = ['Fetch', 'Decode', 'Rename', 'Dispatch', 'Issue', 'Execute', 'Writeback', 'Retire'];
@@ -29,7 +30,7 @@ const state = {
   userConfig: { ...defaults },
   queueTab: 'rob', machineTab: 'registers', page: 'simulation', speed: 1,
   timer: null, playing: false, request: 0, loading: true, error: '',
-  compareRuns: null, comparisonRequest: 0, study: null, reduced: preference('cyclescope-motion') === 'true',
+  compareRuns: null, comparisonRequest: 0, analysisRun: null, reduced: preference('cyclescope-motion') === 'true',
 };
 let toastTimeout;
 
@@ -109,6 +110,8 @@ async function loadProgram(sample, config, initialCycle = 0, keepErrorInDialog =
     const trace = await requestTrace(sample.source, config);
     if (request !== state.request) return false;
     state.trace = trace;
+    state.analysisRun = null;
+    ++state.comparisonRequest;
     state.sample = sample;
     state.config = { ...config };
     state.index = Math.min(initialCycle, trace.snapshots.length - 1);
@@ -117,6 +120,7 @@ async function loadProgram(sample, config, initialCycle = 0, keepErrorInDialog =
     $('engine-status').className = 'engine-status online';
     renderPresets();
     render();
+    if (state.page === 'analysis') renderAnalysis();
     return true;
   } catch (error) {
     if (request !== state.request) return false;
@@ -130,6 +134,7 @@ async function loadProgram(sample, config, initialCycle = 0, keepErrorInDialog =
       showToast(error.message);
     }
     render();
+    if (state.page === 'analysis') renderAnalysis();
     return false;
   }
 }
@@ -489,84 +494,18 @@ function edit(source) {
 }
 
 const comparisonFields = ['issueWidth', 'robSize', 'aluLatency', 'mulLatency', 'hitLatency', 'missLatency', 'predictor'];
-const studies = [
-  {
-    id: 'dependencies', title: 'Dependencies', glyph: 'link',
-    question: 'Can two chains finish the same sum sooner?',
-    purpose: 'Both programs add the numbers 1 through 7 and put 28 in R7. Each run uses the same core settings.',
-    runs: [
-      {
-        sampleId: 'dependencies', label: 'Serial sum', setting: 'Default core settings',
-        explanation: 'Each ADDI reads the previous sum. The next addition has to wait for that result.',
-        focusLines: [3, 4],
-      },
-      {
-        sampleId: 'split', label: 'Two independent chains', setting: 'Same core settings as Run A',
-        explanation: 'One chain adds 1 + 3 + 5, the other adds 2 + 4 + 6. The last two adds combine those sums and add 7.',
-        focusLines: [2, 3, 8, 9],
-      },
-    ],
-  },
-  {
-    id: 'branch', title: 'Branch prediction', glyph: 'branch',
-    question: 'What happens when the CPU guesses the wrong path?',
-    purpose: 'Both runs count down from five and add two on every trip through the loop. Only the branch predictor changes.',
-    focusLines: [5, 6, 7],
-    reading: [
-      ['R1 counts down', 'The loop starts at five and subtracts one on every trip.'],
-      ['BNE decides where to fetch', 'It jumps back while R1 differs from zero. The branch is taken four times, then exits.'],
-      ['R3 holds the answer', 'The instruction after the loop copies R2 to R3, giving 10.'],
-    ],
-    runs: [
-      {
-        sampleId: 'branch', label: 'Predict that the loop continues', setting: 'Predictor · Always taken',
-        explanation: 'The core fetches from the loop label before BNE finishes.',
-        overrides: { predictor: 'taken' },
-      },
-      {
-        sampleId: 'branch', label: 'Predict that the loop exits', setting: 'Predictor · Always not taken',
-        explanation: 'The core fetches the instruction immediately after BNE before the branch finishes.',
-        overrides: { predictor: 'not-taken' },
-      },
-    ],
-  },
-  {
-    id: 'memory', title: 'Memory latency', glyph: 'database',
-    question: 'What can run while a load is waiting?',
-    purpose: 'Both runs read word 12 from a cold cache and do some arithmetic. Only the time to service a cache miss changes.',
-    focusLines: [2, 4, 5, 6],
-    reading: [
-      ['LD reads word 12 into R1', 'The memory starts at zero, so the load eventually returns 0.'],
-      ['MUL and ADDI form a separate chain', 'They compute 3 × 3 + 1 from R2 and R3 without reading R1.'],
-      ['The final ADD joins the two paths', 'It reads R1 and R4, so R5 gets 0 + 10 once both are ready.'],
-    ],
-    runs: [
-      {
-        sampleId: 'load-overlap', label: 'Shorter cache miss', setting: 'Miss latency · 8 cycles',
-        explanation: 'The load creates the same dependency as in Run B, with a shorter wait.',
-        overrides: { missLatency: 8 },
-      },
-      {
-        sampleId: 'load-overlap', label: 'Longer cache miss', setting: 'Miss latency · 16 cycles',
-        explanation: 'The load takes eight extra cycles. Watch which instructions still issue on time.',
-        overrides: { missLatency: 16 },
-      },
-    ],
-  },
-];
-
 const runName = index => 'Run ' + (index === 0 ? 'A' : 'B');
 
-function runSummary(trace, label, studyStats) {
+function runSummary(trace, label, experimentStats) {
   const snapshot = last(trace);
   const m = snapshot.metrics;
-  const stats = studyStats ?? [
+  const stats = experimentStats ?? [
     ['Cycles', snapshot.cycle], ['Retired', m.retired], ['IPC', ipc(snapshot).toFixed(2)], ['Stall cycles', m.stallCycles],
     ['Branch accuracy', m.branches ? Math.round(m.correct / m.branches * 100) + '%' : '—'],
     ['Cache misses', m.cacheMisses], ['Squashed', m.squashed],
     ['Interpreter', trace.verified ? 'Verified' : trace.outcome === 'cycle-limit' ? 'Cycle limit' : trace.outcome],
   ];
-  return '<div class="run-summary"><h3>' + e(label) + '</h3><div class="compare-summary' + (studyStats ? ' study-stats' : '') + '">' +
+  return '<div class="run-summary"><h3>' + e(label) + '</h3><div class="compare-summary' + (experimentStats ? ' experiment-stats' : '') + '">' +
     stats.map(([title, value]) => '<div class="compare-stat"><span>' + e(title) + '</span><strong>' + e(value) + '</strong></div>').join('') +
     '</div></div>';
 }
@@ -593,72 +532,23 @@ function divergence(a, b) {
   return { cycle: 0, summary: 'Both timelines record identical issue, retirement, memory, and recovery activity.' };
 }
 
-function firstEventCycle(trace, type, op = null) {
-  return trace.snapshots.find(snapshot => snapshot.events.some(event =>
-    event.type === type && (!op || snapshot.instructions.some(d => d.id === event.id && d.op === op))
-  ))?.cycle;
-}
-
-function studyEvidence(id, traces) {
-  const [a, b] = traces;
-  const ends = traces.map(last);
-  const [one, two] = ends;
-  const durations = 'Run A finishes in ' + one.cycle + ' cycles. Run B finishes in ' + two.cycle + ' cycles.';
-  if (id === 'dependencies') {
-    const pair = b.snapshots.find(snapshot => snapshot.events.filter(event => event.type === 'issue').length > 1);
-    return {
-      takeaway: durations + ' Both produce R7 = ' + one.architecture.registers[7] +
-        '. The two chains can overlap because neither needs the other’s partial sum.',
-      stats: ends.map(snapshot => [
-        ['Simulated cycles', snapshot.cycle], ['Final R7', snapshot.architecture.registers[7]], ['Instructions retired', snapshot.metrics.retired],
-      ]),
-      moments: [
-        { cycle: pair?.cycle, title: 'Run B starts both chains', detail: 'Run B issues both starting MOV instructions together. Run A has one starting MOV.' },
-        { cycle: two.cycle, title: 'Run B finishes', detail: 'Its HALT retires while Run A is still working through the serial sum.' },
-      ],
-    };
-  }
-  if (id === 'branch') {
-    return {
-      takeaway: durations + ' Both produce R3 = ' + one.architecture.registers[3] +
-        '. Run A guesses most loop trips correctly, so fetch can keep working on the next iteration.',
-      stats: ends.map(snapshot => [
-        ['Simulated cycles', snapshot.cycle], ['Correct predictions', snapshot.metrics.correct + ' / ' + snapshot.metrics.branches],
-        ['Final R3', snapshot.architecture.registers[3]],
-      ]),
-      moments: [
-        { cycle: firstEventCycle(b, 'branch-miss'), title: 'Run B guesses the first branch wrong', detail: 'BNE jumps back. The core discards the work it fetched after the loop and redirects fetch.' },
-        { cycle: firstEventCycle(a, 'branch-miss'), title: 'Run A guesses the loop exit wrong', detail: 'The counter reaches zero. The core discards later speculative loop iterations and fetches the exit path.' },
-      ],
-    };
-  }
-  const consumers = traces.map(trace => firstEventCycle(trace, 'issue', 'ADD'));
-  return {
-    takeaway: durations + ' Both produce R5 = ' + one.architecture.registers[5] +
-      '. The independent multiply issues on time in both runs. The final add waits longer in Run B for the value from memory.',
-    stats: ends.map((snapshot, index) => [
-      ['Simulated cycles', snapshot.cycle], ['Final ADD issues', 'Cycle ' + consumers[index]], ['Final R5', snapshot.architecture.registers[5]],
-    ]),
-    moments: [
-      { cycle: firstEventCycle(a, 'issue', 'MUL'), title: 'Both runs issue MUL during the miss', detail: 'The multiply reads R2, which is ready. The load is still working on R1.' },
-      { cycle: consumers[0], title: 'Run A can issue the final ADD', detail: 'The 8-cycle miss has written back R1. In Run B, the add still needs that operand.' },
-      { cycle: consumers[1], title: 'Run B can issue the final ADD', detail: 'The longer miss has now written back R1, so the same dependent add can issue.' },
-    ],
-  };
-}
-
 const timelineKinds = [
   ['branch-miss', 'branch', 'Branch miss'], ['cache-miss', 'memory', 'Cache miss'], ['retire', 'retired', 'Retirement'],
 ];
 
 function comparisonEvents(snapshot) {
-  if (!snapshot.events.length) return '<p class="empty-panel">No new events in this cycle.</p>';
+  const waiting = snapshot.instructions.filter(instruction => instruction.wait &&
+    !snapshot.events.some(event => event.type === 'stall' && event.id === instruction.id));
+  if (!snapshot.events.length && !waiting.length) return '<p class="empty-panel">No new events in this cycle.</p>';
   const labels = {
     predict: 'Prediction', issue: 'Issued', stall: 'Waiting', forward: 'Value ready',
     retire: 'Retired', 'branch-hit': 'Correct guess', 'branch-miss': 'Wrong guess',
     'cache-hit': 'Cache hit', 'cache-miss': 'Cache miss', squash: 'Squashed', fault: 'Fault',
   };
-  return '<ul class="comparison-events">' + snapshot.events.map(event => {
+  const events = [...snapshot.events, ...waiting.map(instruction => ({
+    type: 'stall', id: instruction.id, detail: instruction.wait,
+  }))];
+  return '<ul class="comparison-events">' + events.map(event => {
     const instruction = snapshot.instructions.find(item => item.id === event.id);
     return '<li><div class="comparison-event-title"><span class="event-kind">' + e(labels[event.type] ?? event.type) + '</span>' +
       (instruction ? '<code>' + syntax(instruction.text) + '</code>' : '') + '</div><p>' + e(event.detail) + '</p></li>';
@@ -676,10 +566,10 @@ function comparisonResult(container, traces, labels, lesson) {
     (lesson ? 'Choose a key moment or select a cycle to see events from both runs.' :
       split.cycle ? 'First activity difference at cycle ' + split.cycle : 'No difference in recorded activity') +
     '</p></div></div></div><div class="result-content">' +
-    '<p class="' + (lesson ? 'study-takeaway' : 'compare-copy') + '">' + e(lesson?.takeaway ?? split.summary) + '</p>' +
+    '<p class="' + (lesson ? 'experiment-takeaway' : 'compare-copy') + '">' + e(lesson?.takeaway ?? split.summary) + '</p>' +
     '<div class="compare-grid comparison-runs">' + traces.map((trace, index) =>
       runSummary(trace, labels[index], lesson?.stats[index])).join('') + '</div>' +
-    (moments.length ? '<div class="study-moments" role="group" aria-label="Key moments">' +
+    (moments.length ? '<div class="experiment-moments" role="group" aria-label="Key moments">' +
       moments.map(({ cycle, title }) => '<button type="button" class="button" data-moment="' + cycle +
         '"><span class="moment-cycle">Cycle ' + cycle + '</span>' + e(title) + '</button>').join('') +
       '</div><p class="moment-detail" aria-live="polite"></p>' : '') +
@@ -788,84 +678,133 @@ function renderCompare() {
   });
 }
 
-function studyRunSetup(study) {
-  return study.runs.map(run => ({
-    ...run,
-    sample: state.samples.find(sample => sample.id === run.sampleId),
-    config: { ...defaults, ...run.overrides },
-  }));
+function analysisSource(sample, findings) {
+  const highlighted = new Set(findings.flatMap(finding => [finding.instruction.line, ...(finding.relatedLines ?? [])]));
+  return '<section class="panel analysis-source"><div class="panel-header"><div class="panel-heading">' +
+    '<span class="panel-icon">' + icon('code') + '</span><h2>Your assembly</h2></div>' +
+    '<button class="button button-small" id="analysis-edit" type="button">' + icon('pencil', 14) + 'Edit program</button></div>' +
+    '<pre tabindex="0" aria-label="' + e(sample.file) + '"><code>' +
+    sample.source.replace(/\r/g, '').replace(/\n$/, '').split('\n').map((text, i) =>
+      '<span class="analysis-code-line' + (highlighted.has(i + 1) ? ' highlighted' : '') + '">' +
+      '<span class="line-num" aria-hidden="true">' + pad(i + 1) + '</span>' + syntax(text) + '</span>').join('\n') +
+    '</code></pre></section>';
 }
 
-function studySource(sample, focusLines = [], shared = false) {
-  const lines = sample.source.replace(/\r/g, '').replace(/\n$/, '').split('\n');
-  return '<div class="study-source"><div class="study-source-header">' + icon('code', 15) +
-    (shared ? '<strong>Shared assembly</strong>' : '') + '<span class="mono">' + e(sample.file) + '</span></div>' +
-    '<pre tabindex="0" aria-label="' + e(sample.file) + ' assembly"><code>' + lines.map((line, index) =>
-      '<span class="study-code-line' + (focusLines.includes(index + 1) ? ' highlighted' : '') + '">' +
-      '<span class="line-num" aria-hidden="true">' + pad(index + 1) + '</span>' + syntax(line) + '</span>').join('\n') +
-    '</code></pre></div>';
-}
+const predictorNames = { adaptive: 'Adaptive', taken: 'Always taken', 'not-taken': 'Always not taken' };
+const settingValue = (experiment, value) => (predictorNames[value] ?? value) + experiment.unit;
 
-function studySetup(study, runs) {
-  const shared = runs[0].sampleId === runs[1].sampleId;
-  return '<article class="panel study-setup"><header class="study-intro"><h2>' + e(study.question) + '</h2><p>' +
-    e(study.purpose) + '</p></header><div class="study-runs">' + runs.map((run, index) =>
-      '<section class="study-run study-run-' + index + '"><div class="study-run-body"><div class="study-run-heading">' +
-      '<span class="study-run-label">' + runName(index) + '</span><h3>' + e(run.label) + '</h3></div>' +
-      '<div class="study-setting">' + e(run.setting) + '</div><p>' + e(run.explanation) + '</p></div>' +
-      (shared ? '' : studySource(run.sample, run.focusLines)) +
-      '<div class="study-run-actions"><button type="button" class="button button-small" data-open-study-run="' +
-      index + '">Open ' + runName(index) + ' in simulator ' + icon('arrow', 13) + '</button></div></section>').join('') +
-    '</div>' + (shared ? '<div class="study-shared">' + studySource(runs[0].sample, study.focusLines, true) +
-      '<section class="study-reading"><h3>Read the program</h3><dl>' + study.reading.map(([label, explanation]) =>
-        '<div><dt>' + e(label) + '</dt><dd>' + e(explanation) + '</dd></div>').join('') + '</dl></section></div>' : '') +
-    '</article>';
-}
-
-function renderStudies() {
-  $('studies-view').innerHTML = '<div class="page-heading"><div><h1 id="studies-title">Case studies</h1>' +
-    '<p>Read the assembly, see what changes between runs, and explore the cycles that explain the result.</p></div></div>' +
-    '<div class="study-grid" role="group" aria-label="Case study topics">' + studies.map(study =>
-      '<button class="panel study-card" type="button" data-study="' + study.id +
-      '" aria-controls="study-result" aria-pressed="' + (state.study === study.id) + '">' +
-      '<span class="panel-icon accent-icon">' + icon(study.glyph) + '</span><span><strong>' + e(study.title) + '</strong><span>' +
-      e(study.question) + '</span></span></button>').join('') +
-    '</div><div id="study-result" class="comparison-output"></div>';
-  loadStudy(studies.find(study => study.id === state.study) ?? studies[0]);
-}
-
-async function loadStudy(study) {
-  const output = $('study-result');
-  state.study = study.id;
-  document.querySelectorAll('[data-study]').forEach(button => button.setAttribute('aria-pressed', button.dataset.study === study.id));
-  const request = ++state.comparisonRequest;
-  if (!state.samples.length) {
-    output.innerHTML = '<p class="empty-panel" role="status">Loading case study programs…</p>';
+function renderAnalysis() {
+  const page = $('analysis-view');
+  const { sample, trace } = state;
+  const heading = '<div class="page-heading"><div><h1 id="analysis-title">Analyze my program</h1>' +
+    '<p>See what held up your code, then test one change on the same assembly.</p></div></div>';
+  if (sample?.id !== 'custom' || !trace) {
+    page.innerHTML = heading + '<section class="panel analysis-empty"><span class="panel-icon accent-icon">' + icon('code') +
+      '</span><h2>Start with your assembly</h2><p>Paste or write a program. Once it assembles, you’ll see what waited, why it waited, and a suggested experiment when the trace supports one.</p>' +
+      '<button class="button button-primary" data-analysis-editor type="button">' + icon('plus', 14) + 'Enter my assembly</button></section>';
     return;
   }
-  const runs = studyRunSetup(study);
-  if (runs.some(run => !run.sample)) {
-    output.innerHTML = '<p class="empty-panel" role="alert">A program for this case study is unavailable.</p>';
-    return;
-  }
-  output.innerHTML = studySetup(study, runs) +
-    '<div class="comparison-output" id="study-timeline"><p class="empty-panel" role="status">Running both programs…</p></div>';
-  const timeline = $('study-timeline');
-  try {
-    const traces = await Promise.all(runs.map(run => requestTrace(run.sample.source, run.config)));
-    if (request !== state.comparisonRequest) return;
-    comparisonResult(timeline, traces, runs.map((run, index) => runName(index) + ' · ' + run.label),
-      studyEvidence(study.id, traces));
-  } catch (error) {
-    if (request === state.comparisonRequest) timeline.innerHTML = '<p class="form-error" role="alert">' + e(error.message) + '</p>';
+  const { findings, experiment } = analyzeTrace(trace);
+  const end = last(trace);
+  const outcomes = { halted: 'Program completed', fault: 'Program fault', 'cycle-limit': 'Cycle limit reached' };
+  page.innerHTML = heading +
+    '<section class="panel analysis-overview" aria-label="Run summary"><div><h2>' + outcomes[trace.outcome] + '</h2>' +
+    '<p>' + (trace.verified ? 'Final state verified against the in-order interpreter.' : 'Showing evidence from the cycles recorded so far.') +
+    '</p></div><dl>' +
+    [['Simulated cycles', end.cycle], ['Retired instructions', end.metrics.retired], ['Cycles with a wait', end.metrics.stallCycles]]
+      .map(([label, value]) => '<div><dt>' + label + '</dt><dd>' + value + '</dd></div>').join('') + '</dl></section>' +
+    '<div class="analysis-layout"><div class="analysis-main"><section class="panel analysis-findings"><div class="panel-header">' +
+    '<div class="panel-heading"><span class="panel-icon">' + icon('scan') + '</span><h2>What the trace shows</h2></div></div>' +
+    (findings.length ? findings.map(finding => {
+      const d = finding.instruction;
+      return '<article class="analysis-finding"><span class="panel-icon">' + icon(finding.icon, 15) +
+        '</span><div><span class="analysis-kind">' + e(finding.kind) + '</span><h3>' + e(finding.title) +
+        '</h3><p>' + e(finding.detail) + '</p><code>' + syntax(d.text) + '</code>' +
+        '<button type="button" class="button button-small analysis-inspect" data-inspect-cycle="' + finding.cycle +
+        '" data-inspect-instruction="' + d.id + '">Inspect cycle ' + finding.cycle + ' ' + icon('arrow', 13) + '</button></div></article>';
+    }).join('') : '<p class="analysis-no-findings">This trace recorded no operand wait, cache miss, branch redirect, or pipeline bottleneck to highlight.</p>') +
+    '</section>' +
+    (experiment ? '<section class="panel analysis-experiment"><div class="panel-heading"><span class="panel-icon accent-icon">' +
+      icon('compare') + '</span><div><h2>' + e(experiment.action) + '</h2><p>' + e(experiment.reason) + '</p></div></div>' +
+      '<dl class="experiment-settings"><div><dt>Run A · Your settings</dt><dd>' + e(settingValue(experiment, experiment.before)) +
+      '</dd></div><div><dt>Run B · ' + e(experiment.label) + '</dt><dd>' + e(settingValue(experiment, experiment.after)) +
+      '</dd></div></dl><div class="experiment-action"><p>Same assembly in both runs. One setting changes.</p>' +
+      '<button class="button button-primary" id="run-experiment" type="button">' + icon('play', 14) + 'Run comparison</button></div>' +
+      '<p id="experiment-status" role="status" hidden></p></section>' :
+      '<p class="analysis-no-experiment">' + (trace.outcome === 'fault' ?
+        'Fix the fault in your assembly to get an experiment on a completed run.' :
+        'The selected settings and this trace don’t point to a targeted experiment. You can still choose a setting in Compare runs.') + '</p>') +
+    '</div>' + analysisSource(sample, findings) + '</div><div id="analysis-comparison" class="comparison-output"></div>';
+
+  $('analysis-edit').addEventListener('click', () => edit(sample.source));
+  if (experiment) {
+    const result = $('analysis-comparison');
+    const button = $('run-experiment');
+    if (state.analysisRun?.base === trace) renderExperimentResult(result, trace, state.analysisRun.alternate, experiment);
+    button.addEventListener('click', async () => {
+      const request = ++state.comparisonRequest;
+      const status = $('experiment-status');
+      button.disabled = true;
+      status.hidden = false;
+      status.textContent = 'Running your assembly with the new setting…';
+      try {
+        const alternate = await requestTrace(sample.source, { ...state.config, [experiment.field]: experiment.after });
+        if (request !== state.comparisonRequest || state.trace !== trace) return;
+        state.analysisRun = { base: trace, alternate };
+        renderExperimentResult(result, trace, alternate, experiment);
+        status.hidden = true;
+        result.querySelector('h2').focus();
+      } catch (error) {
+        if (request === state.comparisonRequest) status.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
   }
 }
 
-function openStudyRun(index) {
-  const study = studies.find(study => study.id === state.study);
-  const run = studyRunSetup(study)[index];
-  location.hash = 'simulation';
-  loadProgram(run.sample, run.config);
+function renderExperimentResult(container, a, b, experiment) {
+  const first = last(a);
+  const second = last(b);
+  const delta = second.cycle - first.cycle;
+  const split = divergence(a, b);
+  const completed = a.outcome === 'halted' && b.outcome === 'halted';
+  const timing = completed
+    ? delta === 0 ? 'Both runs finished in ' + first.cycle + ' cycles. This change had no effect on total runtime.' :
+      'Run B finished ' + Math.abs(delta) + (Math.abs(delta) === 1 ? ' cycle ' : ' cycles ') + (delta < 0 ? 'sooner.' : 'later.')
+    : 'At least one run did not finish normally. Compare the recorded cycles and outcomes.';
+  const firstDifference = split.cycle ? ' The first recorded difference is at cycle ' + split.cycle + '.' :
+    ' The recorded activity matched across both runs.';
+  let consumerTiming = '';
+  if (experiment.consumer?.stage === 'Retire') {
+    const peers = trace => trace.snapshots.flatMap(snapshot => snapshot.instructions
+      .filter(d => d.stage === 'Retire' && d.pc === experiment.consumer.pc));
+    const iteration = peers(a).findIndex(d => d.id === experiment.consumer.id);
+    const other = peers(b)[iteration];
+    if (other) {
+      consumerTiming = ' The dependent ' + other.op + ' on line ' + other.line + ' issued ' +
+        (other.issued === experiment.consumer.issued ? 'at cycle ' + other.issued + ' in both runs.' :
+          'at cycle ' + experiment.consumer.issued + ' in Run A and cycle ' + other.issued + ' in Run B.');
+    }
+  }
+  const moments = [{ cycle: experiment.cycle, title: 'Original evidence',
+    detail: 'This is the cycle that prompted the experiment in Run A.' }];
+  if (split.cycle && split.cycle !== experiment.cycle) {
+    moments.push({ cycle: split.cycle, title: 'First recorded difference', detail: split.summary });
+  }
+  if (experiment.consumer?.issued >= 0 && !moments.some(moment => moment.cycle === experiment.consumer.issued)) {
+    moments.push({ cycle: experiment.consumer.issued, title: 'Dependent instruction issues in Run A',
+      detail: 'Line ' + experiment.consumer.line + ' can start once its load result is available. Compare its timing in Run B.' });
+  }
+  comparisonResult(container, [a, b], ['Run A · ' + settingValue(experiment, experiment.before),
+    'Run B · ' + settingValue(experiment, experiment.after)], {
+    takeaway: timing + consumerTiming + firstDifference,
+    moments,
+    stats: [a, b].map(run => [['Simulated cycles', last(run).cycle],
+      ['Instructions retired', last(run).metrics.retired], ['Outcome', run.outcome === 'halted' ? 'Completed' :
+        run.outcome === 'fault' ? 'Fault' : 'Cycle limit']]),
+  });
+  container.querySelector('h2').tabIndex = -1;
 }
 
 function renderGuide() {
@@ -900,7 +839,7 @@ function renderGuide() {
     'It omits instruction caches, virtual memory, pipelined units, and memory disambiguation. Cycle counts come from this model.</p></article>';
 }
 
-const pageTitles = { simulation: 'Simulator', compare: 'Compare runs', studies: 'Case studies', architecture: 'Model guide' };
+const pageTitles = { simulation: 'Simulator', compare: 'Compare runs', analysis: 'Analyze my program', architecture: 'Model guide' };
 function closeNavigation() {
   $('sidebar').classList.remove('open');
   $('nav-backdrop').hidden = true;
@@ -908,7 +847,8 @@ function closeNavigation() {
 }
 
 function route() {
-  const name = location.hash.slice(1);
+  const hash = location.hash.slice(1);
+  const name = hash === 'studies' ? 'analysis' : hash;
   state.page = Object.hasOwn(pageTitles, name) ? name : 'simulation';
   stop();
   ++state.comparisonRequest;
@@ -921,7 +861,7 @@ function route() {
     else link.removeAttribute('aria-current');
   });
   if (state.page === 'compare') renderCompare();
-  if (state.page === 'studies') renderStudies();
+  if (state.page === 'analysis') renderAnalysis();
   if (state.page === 'architecture') renderGuide();
   closeNavigation();
 }
@@ -958,8 +898,12 @@ document.addEventListener('click', event => {
     location.hash = 'simulation';
     loadProgram(sample, { ...state.userConfig, ...sample.config });
   }
-  if (button.dataset.study) loadStudy(studies.find(study => study.id === button.dataset.study));
-  if (button.dataset.openStudyRun !== undefined) openStudyRun(Number(button.dataset.openStudyRun));
+  if (button.hasAttribute('data-analysis-editor')) edit('');
+  if (button.dataset.inspectCycle !== undefined) {
+    state.selected = Number(button.dataset.inspectInstruction);
+    stepTo(Number(button.dataset.inspectCycle), false);
+    location.hash = 'simulation';
+  }
 });
 
 $('run').addEventListener('click', play);
@@ -1007,11 +951,12 @@ $('editor-form').addEventListener('submit', async event => {
   $('assembly-error').hidden = true;
   const submit = event.currentTarget.querySelector('button[type="submit"]');
   submit.disabled = true;
+  const destination = state.page === 'analysis' ? 'analysis' : 'simulation';
   const success = await loadProgram({ id: 'custom', title: 'Custom program', file: 'custom.asm', source }, state.config, 0, true);
   submit.disabled = false;
   if (success) {
     $('editor-dialog').close();
-    location.hash = 'simulation';
+    location.hash = destination;
   }
 });
 $('mobile-menu').addEventListener('click', () => {
@@ -1050,8 +995,8 @@ try {
   if (!response.ok) throw new Error('Unable to load sample programs.');
   state.samples = await response.json();
   renderPresets();
-  await loadProgram(state.samples[0], defaults, 8);
-  if (state.page === 'studies') renderStudies();
+  if (!state.request) await loadProgram(state.samples[0], defaults, 8);
+  if (state.page === 'analysis') renderAnalysis();
   if (state.page === 'compare') renderCompare();
 } catch (error) {
   state.loading = false;

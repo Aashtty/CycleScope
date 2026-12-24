@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { analyzeTrace } from '../web/analysis.js';
 
 const binary = new URL('../out/cyclescope', import.meta.url).pathname;
 const source = name => readFileSync(new URL('../samples/' + name + '.asm', import.meta.url), 'utf8');
@@ -80,7 +81,7 @@ test('cold miss, hit, and conflict observe configured timing and committed store
   assert.equal(finish(conflict).metrics.cacheMisses, 3);
 });
 
-test('the memory case study overlaps independent work with both cache miss latencies', () => {
+test('trace analysis links a cache miss to its consumer and suggests a measured experiment', () => {
   const program = source('load-overlap');
   const fast = run(program, '--miss-latency', '8');
   const slow = run(program, '--miss-latency', '16');
@@ -98,6 +99,23 @@ test('the memory case study overlaps independent work with both cache miss laten
   }
   assert.equal(timing(fast, 'MUL').issued, timing(slow, 'MUL').issued);
   assert.equal(timing(slow, 'ADD').issued - timing(fast, 'ADD').issued, 8);
+  const report = analyzeTrace(fast);
+  assert.equal(report.findings[0].instruction.op, 'LD');
+  assert.match(report.findings[0].detail, /Line 6 waited.*Line 4 still issued/);
+  assert.equal(report.experiment.field, 'missLatency');
+  assert.equal(report.experiment.before, 8);
+  assert.equal(report.experiment.after, 2);
+  assert.equal(report.experiment.consumer.op, 'ADD');
+});
+
+test('trace analysis handles branches, a fault, and a program with no eligible experiment', () => {
+  const branch = analyzeTrace(run(source('branch'), '--predictor', 'not-taken'));
+  assert.ok(branch.findings.some(finding => finding.kind === 'Branch recovery' && finding.cycle === 10));
+  assert.equal(branch.experiment.field, 'predictor');
+  assert.deepEqual(analyzeTrace(run('HALT')), { findings: [], experiment: null });
+  const fault = analyzeTrace(run('LD R1, [R0 + 64]\nHALT'));
+  assert.equal(fault.findings[0].kind, 'Program fault');
+  assert.equal(fault.experiment, null);
 });
 
 test('an address fault preserves older effects and prevents younger commits', () => {

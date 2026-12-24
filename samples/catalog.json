@@ -3,7 +3,5 @@
   {"id":"dependencies","title":"Dependency chain","file":"dependencies.asm","icon":"link","description":"Follow a series of true dependencies through register renaming and forwarding."},
   {"id":"memory","title":"Long-latency load","file":"memory.asm","icon":"database","description":"See a cold load delay its consumer while independent work continues."},
   {"id":"branch","title":"Branch misprediction","file":"branch.asm","icon":"branch","description":"Watch the core squash wrong-path instructions and redirect fetch."},
-  {"id":"pressure","title":"ROB pressure","file":"pressure.asm","icon":"stack","description":"See how a small reorder buffer backs up the front end.","config":{"robSize":4}},
-  {"id":"split","title":"Independent chains","file":"split.asm","icon":"layers","description":"Compute the same sum across two independent dependency chains.","hidden":true},
-  {"id":"load-overlap","title":"Load and independent arithmetic","file":"load-overlap.asm","icon":"database","description":"Watch a multiply and increment execute while a cold load holds up a dependent add.","hidden":true}
+  {"id":"pressure","title":"ROB pressure","file":"pressure.asm","icon":"stack","description":"See how a small reorder buffer backs up the front end.","config":{"robSize":4}}
 ]

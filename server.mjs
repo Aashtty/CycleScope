@@ -9,6 +9,7 @@ const assets = new Map([
   ['/', ['web/index.html', 'text/html; charset=utf-8']],
   ['/styles.css', ['web/styles.css', 'text/css; charset=utf-8']],
   ['/app.js', ['web/app.js', 'text/javascript; charset=utf-8']],
+  ['/analysis.js', ['web/analysis.js', 'text/javascript; charset=utf-8']],
   ['/icons.js', ['web/icons.js', 'text/javascript; charset=utf-8']],
   ['/favicon.svg', ['web/favicon.svg', 'image/svg+xml']],
   ['/model.md', ['docs/model.md', 'text/plain; charset=utf-8']],

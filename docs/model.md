@@ -71,8 +71,6 @@ Stall cycles count cycles with at least one recorded issue, front-end, or ROB-he
 
 The ISA has no exceptions beyond precise runtime faults, interrupts, privilege, virtual addresses, floating point, vector instructions, or flags. The model leaves out simultaneous multithreading, micro-op decomposition and fusion, instruction caching, virtual memory, translation caches, cache writeback or coherence, multiple memory hierarchy levels, speculative load replays, and execution port conflicts. Predictor state has no aliasing or global history. Functional-unit latencies and capacities are fixed by configuration. Fetch can follow a predicted branch target within the same fetch group. Branch recovery rebuilds the rename map directly and has no fixed penalty beyond squashed work and refilling the pipeline. These choices make cause and effect inspectable in a small program.
 
-## Included case studies
+## User-program analysis
 
-- **Dependencies** compares a serial sum to a sum split into two independent chains. Both compute the same value in R7. The app reports additional issue parallelism and observed completion cycles.
-- **Branch prediction** compares static predictions on the same loop. The app reports retired branch accuracy, squashed counts, and the first visible divergence.
-- **Memory latency** runs [load-overlap.asm](../samples/load-overlap.asm) with two miss latencies. The multiply issues during the miss in both runs. The final add waits for the load result, so the longer miss pushes its issue from cycle 14 to cycle 22.
+**Analyze my program** reads the trace for user-assembled source. Findings link to the original instruction and cycle. If the trace supports a timing experiment, the browser sends the same assembly to the same engine with one setting changed and compares both traces. For example, paste [load-overlap.asm](../samples/load-overlap.asm) to study a cold load, the arithmetic that overlaps it, and the add that waits for it.
