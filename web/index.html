@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore out-of-order execution one simulated CPU cycle at a time.">
+  <meta name="theme-color" content="#101118">
+  <title>CycleScope · CPU simulator</title>
+  <script>
+    try {
+      if (localStorage.getItem('cyclescope-theme') === 'light') document.documentElement.dataset.theme = 'light';
+    } catch {}
+  </script>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to simulator</a>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar" aria-label="Workspace navigation">
+      <a href="#simulation" class="brand" aria-label="CycleScope home">
+        <span class="brand-mark" data-icon="activity"></span>
+        <span><span class="wordmark">CycleScope<span>.</span></span><span class="brand-caption">CPU SIMULATOR</span></span>
+      </a>
+      <div class="sidebar-scroll">
+        <div class="nav-group">
+          <div class="nav-label">WORKSPACE</div>
+          <nav class="navigation" aria-label="Workspace">
+            <a class="nav-item active" href="#simulation" data-page="simulation"><span data-icon="grid"></span>Simulator</a>
+            <a class="nav-item" href="#studies" data-page="studies"><span data-icon="layers"></span>Case studies</a>
+            <a class="nav-item" href="#architecture" data-page="architecture"><span data-icon="book"></span>Model guide</a>
+          </nav>
+        </div>
+        <div class="nav-group presets-group">
+          <div class="nav-label">SAMPLE PROGRAMS</div>
+          <nav class="navigation" id="presets" aria-label="Sample programs"></nav>
+          <button class="nav-item custom-program" id="new-program" type="button"><span data-icon="plus"></span>New program</button>
+        </div>
+      </div>
+      <div class="sidebar-bottom">
+        <div class="theme-row">
+          <span>Appearance</span>
+          <div class="theme-segment" role="group" aria-label="Color theme">
+            <button type="button" title="Light theme" aria-label="Light theme" data-theme-choice="light"><span data-icon="sun"></span></button>
+            <button type="button" title="Dark theme" aria-label="Dark theme" data-theme-choice="dark"><span data-icon="moon"></span></button>
+          </div>
+        </div>
+        <div class="engine-status" id="engine-status"><span class="status-dot"></span><span>C++20 engine</span><span class="engine-version">v1.0</span></div>
+      </div>
+    </aside>
+    <button type="button" class="nav-backdrop" id="nav-backdrop" aria-label="Close navigation" tabindex="-1" hidden></button>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="breadcrumbs">
+          <button type="button" class="icon-button mobile-menu" id="mobile-menu" aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation"><span data-icon="menu"></span></button>
+          <span class="crumb-root">Workbench</span><span class="crumb-chevron" data-icon="chevron"></span><span id="breadcrumb">Simulator</span>
+        </div>
+        <div class="top-actions">
+          <button class="icon-button keyboard-button" type="button" id="keyboard" title="Keyboard shortcuts" aria-label="Keyboard shortcuts"><span data-icon="keyboard"></span></button>
+          <button class="button button-small" type="button" id="open-settings"><span data-icon="sliders"></span>Configuration</button>
+        </div>
+      </header>
+
+      <main id="main">
+        <section id="simulation-view" aria-labelledby="sim-title">
+          <div class="page-heading">
+            <div>
+              <h1 id="sim-title">Pipeline simulator</h1>
+              <p>Explore how instructions execute out of order and retire in order.</p>
+            </div>
+            <button type="button" class="button compare-button" id="open-compare"><span data-icon="compare"></span>Compare runs</button>
+          </div>
+
+          <div class="metrics-grid" id="metrics" aria-label="Simulation metrics"></div>
+
+          <section class="panel pipeline-panel" aria-labelledby="pipeline-title">
+            <div class="panel-header pipeline-header">
+              <div class="panel-heading"><span class="panel-icon accent-icon" data-icon="pipeline"></span><div><h2 id="pipeline-title">Instruction pipeline</h2><p id="pipeline-subtitle">Loading simulator…</p></div></div>
+              <span class="status-pill" id="simulation-status" role="status"><span class="status-dot"></span>Loading</span>
+            </div>
+            <div class="pipeline-scroll">
+              <p class="pipeline-hint">Scroll to see all eight stages <span data-icon="arrow"></span></p>
+              <div class="pipeline-stages" id="pipeline" aria-label="Pipeline stages"></div>
+            </div>
+            <div class="recovery-strip" id="recovery" hidden></div>
+            <div class="transport">
+              <div class="transport-buttons" role="group" aria-label="Playback">
+                <button type="button" class="icon-button transport-button" id="reset" aria-label="Reset to cycle zero" title="Reset to cycle 0 (Home)"><span data-icon="reset"></span></button>
+                <button type="button" class="icon-button transport-button" id="step-back" aria-label="Step backward" title="Step backward (←)"><span data-icon="back"></span></button>
+                <button type="button" class="button button-primary run-button" id="run"><span data-icon="play"></span>Run</button>
+                <button type="button" class="icon-button transport-button" id="step-next" aria-label="Step one cycle" title="Step one cycle (→)"><span data-icon="next"></span></button>
+              </div>
+              <div class="scrub-control">
+                <input id="scrubber" type="range" min="0" max="0" value="0" aria-label="Simulation cycle">
+                <div class="scrub-labels"><span>CYCLE <strong id="cycle-start">0</strong></span><span id="cycle-end">0</span></div>
+              </div>
+              <label class="speed-control"><span data-icon="zap"></span><span class="sr-only">Playback speed</span>
+                <select id="speed" title="Playback speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select><span class="speed-arrow" data-icon="down"></span>
+              </label>
+            </div>
+          </section>
+
+          <div class="detail-grid">
+            <section class="panel source-panel" aria-labelledby="source-title">
+              <div class="panel-header compact-header">
+                <div class="panel-heading"><span class="panel-icon" data-icon="code"></span><h2 id="source-title">Source code</h2></div>
+                <button type="button" class="icon-button panel-action" id="edit-source" aria-label="Edit assembly" title="Edit assembly"><span data-icon="pencil"></span></button>
+              </div>
+              <div class="file-row"><span class="file-dot"></span><span id="source-file">program.asm</span><span class="file-language">ASM</span></div>
+              <div id="source-code" class="source-code" aria-label="Program instructions"></div>
+            </section>
+
+            <section class="panel queue-panel" aria-labelledby="queue-title">
+              <div class="panel-header compact-header">
+                <div class="panel-heading"><span class="panel-icon" data-icon="stack"></span><h2 id="queue-title">Core queues</h2></div>
+                <span class="capacity-pill" id="queue-capacity">—</span>
+              </div>
+              <div class="tabbar" id="queue-tabs" role="group" aria-label="Core structures">
+                <button type="button" data-queue="rob" aria-pressed="true">Reorder buffer</button>
+                <button type="button" data-queue="queue" aria-pressed="false">Issue queue</button>
+                <button type="button" data-queue="units" aria-pressed="false">Units</button>
+              </div>
+              <div id="queue-content" class="queue-content"></div>
+            </section>
+
+            <section class="panel inspector-panel" aria-labelledby="inspector-title">
+              <div class="panel-header compact-header">
+                <div class="panel-heading"><span class="panel-icon" data-icon="scan"></span><h2 id="inspector-title">Inspector</h2></div>
+                <span class="capacity-pill" id="inspector-id">—</span>
+              </div>
+              <div id="inspector" class="inspector-content"></div>
+            </section>
+          </div>
+
+          <section class="panel machine-panel" aria-labelledby="machine-title">
+            <div class="panel-header compact-header">
+              <div class="panel-heading"><span class="panel-icon" data-icon="chip"></span><h2 id="machine-title">Machine state</h2></div>
+              <div class="machine-meta" id="machine-meta"></div>
+            </div>
+            <div class="tabbar machine-tabs" id="machine-tabs" role="group" aria-label="Machine state panels">
+              <button type="button" data-machine="registers" aria-pressed="true">Physical registers</button>
+              <button type="button" data-machine="mapping" aria-pressed="false">Rename map</button>
+              <button type="button" data-machine="cache" aria-pressed="false">Cache</button>
+              <button type="button" data-machine="memory" aria-pressed="false">Memory</button>
+              <button type="button" data-machine="events" aria-pressed="false">Cycle events</button>
+            </div>
+            <div id="machine-content" class="machine-content"></div>
+          </section>
+          <footer class="page-footer"><span><span data-icon="info"></span>Simulated cycles · Single core, single thread</span><span id="validation-footer"></span></footer>
+        </section>
+
+        <section id="compare-view" hidden aria-labelledby="compare-title"></section>
+        <section id="studies-view" hidden aria-labelledby="studies-title"></section>
+        <section id="architecture-view" hidden aria-labelledby="architecture-title"></section>
+        <div id="toast" class="toast" role="status" hidden></div>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="settings-dialog">
+    <form id="settings-form">
+      <div class="dialog-head"><div><h2>Core configuration</h2><p>Apply changes to generate a new cycle trace.</p></div><button type="button" class="icon-button" data-close="settings-dialog" aria-label="Close configuration"><span data-icon="x"></span></button></div>
+      <div class="dialog-body" id="settings-fields"></div>
+      <div class="dialog-foot"><button type="button" class="button" id="default-settings">Restore defaults</button><button type="submit" class="button button-primary">Apply configuration</button></div>
+    </form>
+  </dialog>
+  <dialog id="editor-dialog" class="editor-dialog">
+    <form id="editor-form">
+      <div class="dialog-head"><div><h2>Assembly editor</h2><p>Write a program of up to 128 instructions.</p></div><button type="button" class="icon-button" data-close="editor-dialog" aria-label="Close source editor"><span data-icon="x"></span></button></div>
+      <div class="dialog-body">
+        <label class="sr-only" for="assembly">Assembly source</label>
+        <textarea id="assembly" spellcheck="false" autocomplete="off"></textarea>
+        <div id="assembly-error" class="form-error" role="alert" hidden></div>
+      </div>
+      <div class="dialog-foot"><a href="#architecture" id="assembly-guide" class="muted-link">Instruction reference</a><button type="submit" class="button button-primary"><span data-icon="check"></span>Assemble program</button></div>
+    </form>
+  </dialog>
+  <dialog id="keyboard-dialog">
+    <div class="dialog-head"><div><h2>Keyboard shortcuts</h2><p>Control simulator playback from the keyboard.</p></div><button type="button" class="icon-button" data-close="keyboard-dialog" aria-label="Close keyboard shortcuts"><span data-icon="x"></span></button></div>
+    <div class="dialog-body shortcut-list">
+      <div><span>Run or pause</span><kbd>Space</kbd></div>
+      <div><span>Step backward</span><kbd>←</kbd></div>
+      <div><span>Step one cycle</span><kbd>→</kbd></div>
+      <div><span>Reset to cycle 0</span><kbd>Home</kbd></div>
+      <div><span>Close a dialog</span><kbd>Esc</kbd></div>
+    </div>
+  </dialog>
+</body>
+</html>

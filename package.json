@@ -1,0 +1,13 @@
+{
+  "name": "cyclescope",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "make serve",
+    "build": "make build",
+    "start": "node dist/server.mjs",
+    "test": "make test"
+  },
+  "engines": { "node": ">=20" }
+}

@@ -1,0 +1,24 @@
+CXX := c++
+CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion
+ENGINE := engine/isa.cpp engine/core.cpp engine/main.cpp
+HEADERS := engine/isa.hpp engine/core.hpp
+
+.PHONY: all test build serve clean
+
+all: out/cyclescope
+
+out/cyclescope: $(ENGINE) $(HEADERS)
+	mkdir -p out
+	$(CXX) $(CXXFLAGS) $(ENGINE) -o $@
+
+test: out/cyclescope
+	node --test tests/engine.test.mjs
+
+build: out/cyclescope
+	node tools/build.mjs
+
+serve: out/cyclescope
+	node server.mjs
+
+clean:
+	rm -rf out dist

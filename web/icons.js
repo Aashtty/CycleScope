@@ -1,0 +1,46 @@
+const paths = {
+  activity: '<path d="M2 12h4l3-7 5 14 3-7h5"/>',
+  chip: '<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/>',
+  grid: '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/>',
+  compare: '<path d="M3 7h18m-4-4 4 4-4 4M21 17H3m4-4-4 4 4 4"/>',
+  book: '<path d="M12 6a6 6 0 0 0-5-2H3v15h5c2 0 3 .4 4 1.5 1-1.1 2-1.5 4-1.5h5V4h-4a6 6 0 0 0-5 2v14"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
+  link: '<path d="M10 13a4 4 0 0 0 6 .4l4-4a4 4 0 0 0-5.7-5.7l-2 2m2 5.3a4 4 0 0 0-6-.4l-4 4a4 4 0 0 0 5.7 5.7l2-2"/>',
+  database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  branch: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="6" r="2"/><path d="M6 17V7m0 8a9 9 0 0 0 12-7"/>',
+  stack: '<rect x="4" y="3" width="16" height="5" rx="1"/><rect x="4" y="10" width="16" height="5" rx="1"/><rect x="4" y="17" width="16" height="4" rx="1"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+  moon: '<path d="M20.8 15.1A9 9 0 0 1 8.9 3.2a9 9 0 1 0 11.9 11.9Z"/>',
+  sliders: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="var(--surface)"/><circle cx="15" cy="17" r="2.5" fill="var(--surface)"/>',
+  keyboard: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h.01M12 9h.01M17 9h.01M7 13h.01M12 13h.01M17 13h.01M8 16h8"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  checkCircle: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  zap: '<path d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z"/>',
+  hourglass: '<path d="M5 3h14M5 21h14M7 3v4c0 2 2 4 5 5 3 1 5 3 5 5v4M17 3v4c0 2-2 4-5 5-3 1-5 3-5 5v4"/>',
+  pipeline: '<rect x="2" y="8" width="5" height="8" rx="1"/><rect x="9.5" y="5" width="5" height="14" rx="1"/><rect x="17" y="8" width="5" height="8" rx="1"/><path d="M7 12h2.5m5 0H17"/>',
+  reset: '<path d="M3 10a9 9 0 1 1 2 8m-2-8V4m0 6h6"/>',
+  play: '<path d="m9 5 11 7-11 7Z" fill="currentColor" stroke-linejoin="round"/>',
+  pause: '<path d="M8 5h2v14H8zm6 0h2v14h-2z" fill="currentColor"/>',
+  back: '<path d="M6 5v14m13-13-9 6 9 6Z" fill="currentColor"/>',
+  next: '<path d="M18 5v14M5 6l9 6-9 6Z" fill="currentColor"/>',
+  code: '<path d="m7 6-5 6 5 6m10-12 5 6-5 6M14 4l-4 16"/>',
+  pencil: '<path d="m4 16-1 5 5-1L21 7l-4-4L4 16Zm10-10 4 4"/>',
+  scan: '<path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/><circle cx="12" cy="12" r="3"/>',
+  x: '<path d="m6 6 12 12M18 6 6 18"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  terminal: '<path d="m4 7 5 5-5 5m8 0h8"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
+  external: '<path d="M14 4h6v6m0-6-9 9m7 0v7H4V6h7"/>',
+  dot: '<circle cx="12" cy="12" r="3" fill="currentColor"/>',
+};
+
+export function icon(name, size = 17) {
+  return '<svg aria-hidden="true" viewBox="0 0 24 24" width="' + size + '" height="' + size +
+    '" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">' +
+    (paths[name] ?? '') + '</svg>';
+}
