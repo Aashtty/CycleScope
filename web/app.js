@@ -75,8 +75,11 @@ async function requestTrace(source, config) {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ source, config }),
   });
+  if (!response.ok) {
+    const failure = await response.json().catch(() => null);
+    throw new Error(failure?.error || 'The simulator returned HTTP ' + response.status + '.');
+  }
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Unable to generate a simulation trace.');
   const history = new Map();
   for (const snapshot of data.snapshots) {
     for (const instruction of snapshot.instructions) {
@@ -371,13 +374,12 @@ function renderInspector(snapshot) {
       '<button type="button" class="history-button" data-jump="' + d.since + '">Jump to cycle ' + d.since + ' →</button>' : ''));
 }
 
-function eventList(events, interactive = true) {
+function eventList(events) {
   if (!events.length) return '<p class="empty-panel">No recorded events this cycle.</p>';
   return '<div class="event-list">' + events.map(event =>
     '<div class="event-row"><span class="event-kind">' + e(event.type) + '</span><span>' +
-    (interactive ? '<button type="button" class="inline-id" data-key="event-' + e(event.type) + '-' + event.id +
-      '" data-instruction="' + event.id + '">' + idLabel(event.id) + '</button>' :
-      '<span class="mono">' + idLabel(event.id) + '</span> ') + e(event.detail) + '</span></div>').join('') + '</div>';
+    '<button type="button" class="inline-id" data-key="event-' + e(event.type) + '-' + event.id +
+    '" data-instruction="' + event.id + '">' + idLabel(event.id) + '</button>' + e(event.detail) + '</span></div>').join('') + '</div>';
 }
 
 function registerGrid(cells) {
@@ -490,33 +492,82 @@ const comparisonFields = ['issueWidth', 'robSize', 'aluLatency', 'mulLatency', '
 const studies = [
   {
     id: 'dependencies', title: 'Dependencies', glyph: 'link',
-    description: 'Compare a serial chain with two independent chains that compute the same sum.',
-    samples: ['dependencies', 'split'], labels: ['Serial chain', 'Independent chains'],
-    settings: [{}, {}],
+    question: 'Can two chains finish the same sum sooner?',
+    purpose: 'Both programs add the numbers 1 through 7 and put 28 in R7. Each run uses the same core settings.',
+    runs: [
+      {
+        sampleId: 'dependencies', label: 'Serial sum', setting: 'Default core settings',
+        explanation: 'Each ADDI reads the previous sum. The next addition has to wait for that result.',
+        focusLines: [3, 4],
+      },
+      {
+        sampleId: 'split', label: 'Two independent chains', setting: 'Same core settings as Run A',
+        explanation: 'One chain adds 1 + 3 + 5, the other adds 2 + 4 + 6. The last two adds combine those sums and add 7.',
+        focusLines: [2, 3, 8, 9],
+      },
+    ],
   },
   {
     id: 'branch', title: 'Branch prediction', glyph: 'branch',
-    description: 'Follow the same loop with always-taken and always-not-taken branch prediction.',
-    samples: ['branch', 'branch'], labels: ['Always taken', 'Always not taken'],
-    settings: [{ predictor: 'taken' }, { predictor: 'not-taken' }],
+    question: 'What happens when the CPU guesses the wrong path?',
+    purpose: 'Both runs count down from five and add two on every trip through the loop. Only the branch predictor changes.',
+    focusLines: [5, 6, 7],
+    reading: [
+      ['R1 counts down', 'The loop starts at five and subtracts one on every trip.'],
+      ['BNE decides where to fetch', 'It jumps back while R1 differs from zero. The branch is taken four times, then exits.'],
+      ['R3 holds the answer', 'The instruction after the loop copies R2 to R3, giving 10.'],
+    ],
+    runs: [
+      {
+        sampleId: 'branch', label: 'Predict that the loop continues', setting: 'Predictor · Always taken',
+        explanation: 'The core fetches from the loop label before BNE finishes.',
+        overrides: { predictor: 'taken' },
+      },
+      {
+        sampleId: 'branch', label: 'Predict that the loop exits', setting: 'Predictor · Always not taken',
+        explanation: 'The core fetches the instruction immediately after BNE before the branch finishes.',
+        overrides: { predictor: 'not-taken' },
+      },
+    ],
   },
   {
     id: 'memory', title: 'Memory latency', glyph: 'database',
-    description: 'Track independent work and a dependent consumer through two cold-load latencies.',
-    samples: ['memory', 'memory'], labels: ['8-cycle cache miss', '16-cycle cache miss'],
-    settings: [{ missLatency: 8 }, { missLatency: 16 }],
+    question: 'What can run while a load is waiting?',
+    purpose: 'Both runs read word 12 from a cold cache and do some arithmetic. Only the time to service a cache miss changes.',
+    focusLines: [2, 4, 5, 6],
+    reading: [
+      ['LD reads word 12 into R1', 'The memory starts at zero, so the load eventually returns 0.'],
+      ['MUL and ADDI form a separate chain', 'They compute 3 × 3 + 1 from R2 and R3 without reading R1.'],
+      ['The final ADD joins the two paths', 'It reads R1 and R4, so R5 gets 0 + 10 once both are ready.'],
+    ],
+    runs: [
+      {
+        sampleId: 'load-overlap', label: 'Shorter cache miss', setting: 'Miss latency · 8 cycles',
+        explanation: 'The load creates the same dependency as in Run B, with a shorter wait.',
+        overrides: { missLatency: 8 },
+      },
+      {
+        sampleId: 'load-overlap', label: 'Longer cache miss', setting: 'Miss latency · 16 cycles',
+        explanation: 'The load takes eight extra cycles. Watch which instructions still issue on time.',
+        overrides: { missLatency: 16 },
+      },
+    ],
   },
 ];
 
-function runSummary(trace, label) {
+const runName = index => 'Run ' + (index === 0 ? 'A' : 'B');
+
+function runSummary(trace, label, studyStats) {
   const snapshot = last(trace);
   const m = snapshot.metrics;
-  return '<div><strong>' + e(label) + '</strong><div class="compare-summary">' +
-    [['Cycles', snapshot.cycle], ['Retired', m.retired], ['IPC', ipc(snapshot).toFixed(2)], ['Stall cycles', m.stallCycles],
-      ['Branch accuracy', m.branches ? Math.round(m.correct / m.branches * 100) + '%' : '—'],
-      ['Cache misses', m.cacheMisses], ['Squashed', m.squashed],
-      ['Interpreter', trace.verified ? 'Verified' : trace.outcome === 'cycle-limit' ? 'Cycle limit' : trace.outcome],
-    ].map(([title, value]) => '<div class="compare-stat"><span>' + title + '</span><strong>' + e(value) + '</strong></div>').join('') +
+  const stats = studyStats ?? [
+    ['Cycles', snapshot.cycle], ['Retired', m.retired], ['IPC', ipc(snapshot).toFixed(2)], ['Stall cycles', m.stallCycles],
+    ['Branch accuracy', m.branches ? Math.round(m.correct / m.branches * 100) + '%' : '—'],
+    ['Cache misses', m.cacheMisses], ['Squashed', m.squashed],
+    ['Interpreter', trace.verified ? 'Verified' : trace.outcome === 'cycle-limit' ? 'Cycle limit' : trace.outcome],
+  ];
+  return '<div class="run-summary"><h3>' + e(label) + '</h3><div class="compare-summary' + (studyStats ? ' study-stats' : '') + '">' +
+    stats.map(([title, value]) => '<div class="compare-stat"><span>' + e(title) + '</span><strong>' + e(value) + '</strong></div>').join('') +
     '</div></div>';
 }
 
@@ -542,83 +593,147 @@ function divergence(a, b) {
   return { cycle: 0, summary: 'Both timelines record identical issue, retirement, memory, and recovery activity.' };
 }
 
-function memoryObservation(trace) {
-  const firstMiss = trace.snapshots.find(snapshot => snapshot.events.some(event => event.type === 'cache-miss'));
-  const missEvent = firstMiss?.events.find(event => event.type === 'cache-miss');
-  if (!missEvent) return 'No cache miss occurred.';
-  const load = firstMiss.instructions.find(d => d.id === missEvent.id);
-  const during = trace.snapshots.slice(firstMiss.cycle, load.finish + 1).flatMap(snapshot =>
-    snapshot.events.filter(event => event.type === 'issue' && event.id !== load.id).map(event =>
-      snapshot.instructions.find(d => d.id === event.id)?.op).filter(Boolean));
-  const consumer = trace.snapshots.slice(firstMiss.cycle).find(snapshot => snapshot.instructions.some(d =>
-    d.stage === 'Issue' && d.sources.some(source => source.producer === load.id)));
-  return 'The cold load issued at cycle ' + firstMiss.cycle + ' and finished at cycle ' + load.finish + '. ' +
-    (during.length ? during.join(', ') + ' issued during the miss. ' : '') +
-    (consumer ? 'Its first dependent consumer issued at cycle ' + consumer.cycle + '.' : '');
+function firstEventCycle(trace, type, op = null) {
+  return trace.snapshots.find(snapshot => snapshot.events.some(event =>
+    event.type === type && (!op || snapshot.instructions.some(d => d.id === event.id && d.op === op))
+  ))?.cycle;
 }
 
-function studyEvidence(id, a, b) {
+function studyEvidence(id, traces) {
+  const [a, b] = traces;
+  const ends = traces.map(last);
+  const [one, two] = ends;
+  const durations = 'Run A finishes in ' + one.cycle + ' cycles. Run B finishes in ' + two.cycle + ' cycles.';
   if (id === 'dependencies') {
-    const one = last(a), two = last(b);
-    const simultaneous = b.snapshots.find(snapshot => snapshot.events.filter(event => event.type === 'issue').length > 1);
-    return 'Both programs committed R7 = ' + one.architecture.registers[7] + '. The serial chain took ' + one.cycle +
-      ' cycles and the independent chains took ' + two.cycle + ' cycles.' +
-      (simultaneous ? ' Run B first issued multiple instructions at cycle ' + simultaneous.cycle + '.' : '');
+    const pair = b.snapshots.find(snapshot => snapshot.events.filter(event => event.type === 'issue').length > 1);
+    return {
+      takeaway: durations + ' Both produce R7 = ' + one.architecture.registers[7] +
+        '. The two chains can overlap because neither needs the other’s partial sum.',
+      stats: ends.map(snapshot => [
+        ['Simulated cycles', snapshot.cycle], ['Final R7', snapshot.architecture.registers[7]], ['Instructions retired', snapshot.metrics.retired],
+      ]),
+      moments: [
+        { cycle: pair?.cycle, title: 'Run B starts both chains', detail: 'Run B issues both starting MOV instructions together. Run A has one starting MOV.' },
+        { cycle: two.cycle, title: 'Run B finishes', detail: 'Its HALT retires while Run A is still working through the serial sum.' },
+      ],
+    };
   }
   if (id === 'branch') {
-    const one = last(a).metrics, two = last(b).metrics;
-    return 'Run A predicted ' + one.correct + ' of ' + one.branches + ' retired branches correctly and squashed ' +
-      one.squashed + ' instructions. Run B predicted ' + two.correct + ' of ' + two.branches +
-      ' correctly and squashed ' + two.squashed + ' instructions.';
+    return {
+      takeaway: durations + ' Both produce R3 = ' + one.architecture.registers[3] +
+        '. Run A guesses most loop trips correctly, so fetch can keep working on the next iteration.',
+      stats: ends.map(snapshot => [
+        ['Simulated cycles', snapshot.cycle], ['Correct predictions', snapshot.metrics.correct + ' / ' + snapshot.metrics.branches],
+        ['Final R3', snapshot.architecture.registers[3]],
+      ]),
+      moments: [
+        { cycle: firstEventCycle(b, 'branch-miss'), title: 'Run B guesses the first branch wrong', detail: 'BNE jumps back. The core discards the work it fetched after the loop and redirects fetch.' },
+        { cycle: firstEventCycle(a, 'branch-miss'), title: 'Run A guesses the loop exit wrong', detail: 'The counter reaches zero. The core discards later speculative loop iterations and fetches the exit path.' },
+      ],
+    };
   }
-  return 'Run A. ' + memoryObservation(a) + ' Run B. ' + memoryObservation(b);
+  const consumers = traces.map(trace => firstEventCycle(trace, 'issue', 'ADD'));
+  return {
+    takeaway: durations + ' Both produce R5 = ' + one.architecture.registers[5] +
+      '. The independent multiply issues on time in both runs. The final add waits longer in Run B for the value from memory.',
+    stats: ends.map((snapshot, index) => [
+      ['Simulated cycles', snapshot.cycle], ['Final ADD issues', 'Cycle ' + consumers[index]], ['Final R5', snapshot.architecture.registers[5]],
+    ]),
+    moments: [
+      { cycle: firstEventCycle(a, 'issue', 'MUL'), title: 'Both runs issue MUL during the miss', detail: 'The multiply reads R2, which is ready. The load is still working on R1.' },
+      { cycle: consumers[0], title: 'Run A can issue the final ADD', detail: 'The 8-cycle miss has written back R1. In Run B, the add still needs that operand.' },
+      { cycle: consumers[1], title: 'Run B can issue the final ADD', detail: 'The longer miss has now written back R1, so the same dependent add can issue.' },
+    ],
+  };
 }
 
-function comparisonResult(container, traces, labels, study) {
+const timelineKinds = [
+  ['branch-miss', 'branch', 'Branch miss'], ['cache-miss', 'memory', 'Cache miss'], ['retire', 'retired', 'Retirement'],
+];
+
+function comparisonEvents(snapshot) {
+  if (!snapshot.events.length) return '<p class="empty-panel">No new events in this cycle.</p>';
+  const labels = {
+    predict: 'Prediction', issue: 'Issued', stall: 'Waiting', forward: 'Value ready',
+    retire: 'Retired', 'branch-hit': 'Correct guess', 'branch-miss': 'Wrong guess',
+    'cache-hit': 'Cache hit', 'cache-miss': 'Cache miss', squash: 'Squashed', fault: 'Fault',
+  };
+  return '<ul class="comparison-events">' + snapshot.events.map(event => {
+    const instruction = snapshot.instructions.find(item => item.id === event.id);
+    return '<li><div class="comparison-event-title"><span class="event-kind">' + e(labels[event.type] ?? event.type) + '</span>' +
+      (instruction ? '<code>' + syntax(instruction.text) + '</code>' : '') + '</div><p>' + e(event.detail) + '</p></li>';
+  }).join('') + '</ul>';
+}
+
+function comparisonResult(container, traces, labels, lesson) {
   const [a, b] = traces;
-  const split = divergence(a, b);
-  const selected = Math.min(Math.max(last(a).cycle, last(b).cycle), split.cycle);
+  const limit = Math.max(last(a).cycle, last(b).cycle);
+  const split = lesson ? null : divergence(a, b);
+  const moments = lesson?.moments.filter(moment => Number.isInteger(moment.cycle)) ?? [];
+  const selected = moments[0]?.cycle ?? split?.cycle ?? 0;
   container.innerHTML = '<section class="panel result-panel"><div class="panel-header"><div class="panel-heading">' +
     '<span class="panel-icon accent-icon">' + icon('activity') + '</span><div><h2>Timeline comparison</h2><p>' +
-    (split.cycle ? 'First activity difference at cycle ' + split.cycle : 'No difference in recorded activity') +
-    '</p></div></div></div><div class="result-content"><div class="compare-grid">' + runSummary(a, labels[0]) +
-    runSummary(b, labels[1]) + '</div><p class="compare-copy">' + e(split.summary) + '</p>' +
-    (study ? '<p class="compare-copy">' + e(studyEvidence(study, a, b)) + '</p>' : '') +
+    (lesson ? 'Choose a key moment or select a cycle to see events from both runs.' :
+      split.cycle ? 'First activity difference at cycle ' + split.cycle : 'No difference in recorded activity') +
+    '</p></div></div></div><div class="result-content">' +
+    '<p class="' + (lesson ? 'study-takeaway' : 'compare-copy') + '">' + e(lesson?.takeaway ?? split.summary) + '</p>' +
+    '<div class="compare-grid comparison-runs">' + traces.map((trace, index) =>
+      runSummary(trace, labels[index], lesson?.stats[index])).join('') + '</div>' +
+    (moments.length ? '<div class="study-moments" role="group" aria-label="Key moments">' +
+      moments.map(({ cycle, title }) => '<button type="button" class="button" data-moment="' + cycle +
+        '"><span class="moment-cycle">Cycle ' + cycle + '</span>' + e(title) + '</button>').join('') +
+      '</div><p class="moment-detail" aria-live="polite"></p>' : '') +
+    '<div class="timeline-legend">' + timelineKinds.map(([, tone, label]) =>
+      '<span><i class="' + tone + '"></i>' + label + '</span>').join('') + '</div>' +
     '<div class="trace" aria-label="Select a cycle to inspect its events">' + traces.map((trace, run) =>
-      '<div class="trace-line"><span class="trace-label">RUN ' + (run === 0 ? 'A' : 'B') + '</span>' +
+      '<div class="trace-line"><span class="trace-label">' + runName(run) + '</span>' +
       trace.snapshots.map(snapshot => {
-        const typ = snapshot.events.some(event => event.type === 'branch-miss') ? 'branch' :
-          snapshot.events.some(event => event.type === 'cache-miss') ? 'memory' :
-            snapshot.events.some(event => event.type === 'retire') ? 'retired' : '';
-        return '<button type="button" class="trace-cell ' + typ + (snapshot.cycle === selected ? ' selected' : '') +
-          '" data-trace-cycle="' + snapshot.cycle + '" aria-pressed="' + (snapshot.cycle === selected) +
-          '" title="Run ' + (run === 0 ? 'A' : 'B') + ', cycle ' + snapshot.cycle +
-          (typ ? ' · ' + (typ === 'branch' ? 'Branch miss' : typ === 'memory' ? 'Cache miss' : 'Retired') : '') +
+        const kind = timelineKinds.find(([type]) => snapshot.events.some(event => event.type === type));
+        const label = runName(run) + ', cycle ' + snapshot.cycle + (kind ? ' · ' + kind[2] : '');
+        return '<button type="button" class="trace-cell ' + (kind?.[1] ?? '') +
+          '" data-trace-cycle="' + snapshot.cycle + '" aria-label="' + label + '" title="' + label +
           '">' + snapshot.cycle + '</button>';
       }).join('') + '</div>').join('') + '</div>' +
-    '<div class="scrub-control compare-scrub"><input type="range" min="0" max="' + Math.max(last(a).cycle, last(b).cycle) +
-    '" value="' + selected + '" aria-label="Comparison cycle"><div class="scrub-labels"><span>CYCLE <strong></strong></span></div></div>' +
+    '<div class="scrub-control compare-scrub"><input type="range" min="0" max="' + limit +
+    '" value="' + selected + '" aria-label="Comparison cycle"><div class="scrub-labels"><span>Selected cycle <strong></strong></span></div></div>' +
     '<div class="timeline-details"></div></div></section>';
   const scrub = container.querySelector('input[type="range"]');
+  const trace = container.querySelector('.trace');
+  const cycleButtons = [...trace.querySelectorAll('[data-trace-cycle]')];
+  const momentButtons = [...container.querySelectorAll('[data-moment]')];
+  const detail = container.querySelector('.moment-detail');
   const update = cycle => {
-    const label = container.querySelector('.compare-scrub strong');
-    label.textContent = pad(cycle);
+    container.querySelector('.compare-scrub strong').textContent = pad(cycle);
     scrub.value = cycle;
-    scrub.style.setProperty('--progress', (Number(scrub.max) ? cycle / Number(scrub.max) * 100 : 0) + '%');
-    container.querySelectorAll('[data-trace-cycle]').forEach(button => {
-      const selected = Number(button.dataset.traceCycle) === cycle;
-      button.classList.toggle('selected', selected);
-      button.setAttribute('aria-pressed', selected);
-    });
-    container.querySelector('.timeline-details').innerHTML = traces.map((trace, run) => {
-      const snapshot = trace.snapshots[cycle];
-      return '<div><h3>' + e(labels[run]) + ' · cycle ' + cycle + '</h3>' +
-        (snapshot ? eventList(snapshot.events, false) : '<p class="empty-panel">This run ended at cycle ' + last(trace).cycle + '.</p>') + '</div>';
+    scrub.style.setProperty('--progress', (limit ? cycle / limit * 100 : 0) + '%');
+    let selectedButton;
+    for (const button of cycleButtons) {
+      const active = Number(button.dataset.traceCycle) === cycle;
+      button.classList.toggle('selected', active);
+      button.setAttribute('aria-pressed', active);
+      if (active && !selectedButton) selectedButton = button;
+    }
+    if (selectedButton) {
+      const frame = trace.getBoundingClientRect();
+      const cell = selectedButton.getBoundingClientRect();
+      if (cell.left < frame.left + 49 || cell.right > frame.right) {
+        trace.scrollLeft += cell.left - frame.left - trace.clientWidth / 2;
+      }
+    }
+    for (const button of momentButtons) button.setAttribute('aria-pressed', Number(button.dataset.moment) === cycle);
+    if (detail) {
+      detail.textContent = moments.find(moment => moment.cycle === cycle)?.detail ?? '';
+      detail.hidden = !detail.textContent;
+    }
+    container.querySelector('.timeline-details').innerHTML = traces.map((run, index) => {
+      const snapshot = run.snapshots[cycle];
+      return '<section class="timeline-run"><h3>' + e(labels[index]) + ' · cycle ' + cycle + '</h3>' +
+        (snapshot ? comparisonEvents(snapshot) : '<p class="empty-panel">This run ended at cycle ' + last(run).cycle + '.</p>') + '</section>';
     }).join('');
   };
   scrub.addEventListener('input', () => update(Number(scrub.value)));
-  container.querySelectorAll('[data-trace-cycle]').forEach(button =>
-    button.addEventListener('click', () => update(Number(button.dataset.traceCycle))));
+  cycleButtons.forEach(button => button.addEventListener('click', () => update(Number(button.dataset.traceCycle))));
+  momentButtons.forEach(button => button.addEventListener('click', () => update(Number(button.dataset.moment))));
   update(selected);
 }
 
@@ -673,34 +788,84 @@ function renderCompare() {
   });
 }
 
+function studyRunSetup(study) {
+  return study.runs.map(run => ({
+    ...run,
+    sample: state.samples.find(sample => sample.id === run.sampleId),
+    config: { ...defaults, ...run.overrides },
+  }));
+}
+
+function studySource(sample, focusLines = [], shared = false) {
+  const lines = sample.source.replace(/\r/g, '').replace(/\n$/, '').split('\n');
+  return '<div class="study-source"><div class="study-source-header">' + icon('code', 15) +
+    (shared ? '<strong>Shared assembly</strong>' : '') + '<span class="mono">' + e(sample.file) + '</span></div>' +
+    '<pre tabindex="0" aria-label="' + e(sample.file) + ' assembly"><code>' + lines.map((line, index) =>
+      '<span class="study-code-line' + (focusLines.includes(index + 1) ? ' highlighted' : '') + '">' +
+      '<span class="line-num" aria-hidden="true">' + pad(index + 1) + '</span>' + syntax(line) + '</span>').join('\n') +
+    '</code></pre></div>';
+}
+
+function studySetup(study, runs) {
+  const shared = runs[0].sampleId === runs[1].sampleId;
+  return '<article class="panel study-setup"><header class="study-intro"><h2>' + e(study.question) + '</h2><p>' +
+    e(study.purpose) + '</p></header><div class="study-runs">' + runs.map((run, index) =>
+      '<section class="study-run study-run-' + index + '"><div class="study-run-body"><div class="study-run-heading">' +
+      '<span class="study-run-label">' + runName(index) + '</span><h3>' + e(run.label) + '</h3></div>' +
+      '<div class="study-setting">' + e(run.setting) + '</div><p>' + e(run.explanation) + '</p></div>' +
+      (shared ? '' : studySource(run.sample, run.focusLines)) +
+      '<div class="study-run-actions"><button type="button" class="button button-small" data-open-study-run="' +
+      index + '">Open ' + runName(index) + ' in simulator ' + icon('arrow', 13) + '</button></div></section>').join('') +
+    '</div>' + (shared ? '<div class="study-shared">' + studySource(runs[0].sample, study.focusLines, true) +
+      '<section class="study-reading"><h3>Read the program</h3><dl>' + study.reading.map(([label, explanation]) =>
+        '<div><dt>' + e(label) + '</dt><dd>' + e(explanation) + '</dd></div>').join('') + '</dl></section></div>' : '') +
+    '</article>';
+}
+
 function renderStudies() {
   $('studies-view').innerHTML = '<div class="page-heading"><div><h1 id="studies-title">Case studies</h1>' +
-    '<p>Investigate three performance effects using traces from the C++ engine.</p></div></div>' +
-    '<div class="study-grid">' + studies.map(study =>
-      '<button class="panel study-card" type="button" data-study="' + study.id + '" aria-pressed="' + (state.study === study.id) + '">' +
-      '<span class="panel-icon accent-icon">' + icon(study.glyph) + '</span><h2>' + study.title + '</h2><p>' +
-      study.description + '</p><span class="study-link">View comparison ' + icon('arrow', 13) + '</span></button>').join('') +
+    '<p>Read the assembly, see what changes between runs, and explore the cycles that explain the result.</p></div></div>' +
+    '<div class="study-grid" role="group" aria-label="Case study topics">' + studies.map(study =>
+      '<button class="panel study-card" type="button" data-study="' + study.id +
+      '" aria-controls="study-result" aria-pressed="' + (state.study === study.id) + '">' +
+      '<span class="panel-icon accent-icon">' + icon(study.glyph) + '</span><span><strong>' + e(study.title) + '</strong><span>' +
+      e(study.question) + '</span></span></button>').join('') +
     '</div><div id="study-result" class="comparison-output"></div>';
-  if (!state.samples.length) return;
   loadStudy(studies.find(study => study.id === state.study) ?? studies[0]);
 }
 
 async function loadStudy(study) {
   const output = $('study-result');
-  if (!output) return;
   state.study = study.id;
   document.querySelectorAll('[data-study]').forEach(button => button.setAttribute('aria-pressed', button.dataset.study === study.id));
   const request = ++state.comparisonRequest;
-  output.innerHTML = '<p class="empty-panel">Generating case study traces…</p>';
-  try {
-    const traces = await Promise.all(study.samples.map((id, index) => requestTrace(
-      state.samples.find(sample => sample.id === id).source, { ...defaults, ...study.settings[index] },
-    )));
-    if (request !== state.comparisonRequest) return;
-    comparisonResult(output, traces, study.labels, study.id);
-  } catch (error) {
-    if (request === state.comparisonRequest) output.innerHTML = '<p class="form-error" role="alert">' + e(error.message) + '</p>';
+  if (!state.samples.length) {
+    output.innerHTML = '<p class="empty-panel" role="status">Loading case study programs…</p>';
+    return;
   }
+  const runs = studyRunSetup(study);
+  if (runs.some(run => !run.sample)) {
+    output.innerHTML = '<p class="empty-panel" role="alert">A program for this case study is unavailable.</p>';
+    return;
+  }
+  output.innerHTML = studySetup(study, runs) +
+    '<div class="comparison-output" id="study-timeline"><p class="empty-panel" role="status">Running both programs…</p></div>';
+  const timeline = $('study-timeline');
+  try {
+    const traces = await Promise.all(runs.map(run => requestTrace(run.sample.source, run.config)));
+    if (request !== state.comparisonRequest) return;
+    comparisonResult(timeline, traces, runs.map((run, index) => runName(index) + ' · ' + run.label),
+      studyEvidence(study.id, traces));
+  } catch (error) {
+    if (request === state.comparisonRequest) timeline.innerHTML = '<p class="form-error" role="alert">' + e(error.message) + '</p>';
+  }
+}
+
+function openStudyRun(index) {
+  const study = studies.find(study => study.id === state.study);
+  const run = studyRunSetup(study)[index];
+  location.hash = 'simulation';
+  loadProgram(run.sample, run.config);
 }
 
 function renderGuide() {
@@ -794,6 +959,7 @@ document.addEventListener('click', event => {
     loadProgram(sample, { ...state.userConfig, ...sample.config });
   }
   if (button.dataset.study) loadStudy(studies.find(study => study.id === button.dataset.study));
+  if (button.dataset.openStudyRun !== undefined) openStudyRun(Number(button.dataset.openStudyRun));
 });
 
 $('run').addEventListener('click', play);

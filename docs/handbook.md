@@ -395,7 +395,7 @@ For **Long-latency load**, the first store writes 9 to word 12. The first load f
 | Miss latency 8 | 18 | 19 | 24 | One miss and one hit |
 | Miss latency 16 | 26 | 27 | 32 | One miss and one hit |
 
-To see independent instruction issue strictly inside the cold miss window, try this variant. The `MUL` and the `ADDI` depend on `R2` and `R3`, while the final `ADD` needs the slow load result as well.
+**Case studies → Memory latency** uses the program below to show independent issue during a cold miss. The `MUL` and the `ADDI` depend on `R2` and `R3`, while the final `ADD` needs the slow load result as well. [Case study source](../samples/load-overlap.asm)
 
 ```asm
 LD   R1, [R0 + 12]
@@ -464,7 +464,7 @@ node --input-type=module -e '
 | Appearance | Switch light/dark themes. The browser remembers the choice locally |
 | Configuration | Adjust widths, buffers, resources, latencies, predictor, and cycle limit. Applying it generates a fresh trace. Reduced motion is available here and the interface respects the OS preference |
 | Compare runs | Run the same source under two visible configurations. Compare totals, select a timeline cell, and read the corresponding events |
-| Case studies | Compare curated traces for dependencies, branch prediction, and memory latency |
+| Case studies | Read the exact assembly and settings for both runs, then select a key moment in the trace. **Open Run A in simulator** and **Open Run B in simulator** load the corresponding program and settings |
 
 Keyboard controls include **Left Arrow** and **Right Arrow** for stepping, **Home** for reset, **Space** for run/pause when focus is outside a control that handles Space, and **Escape** to close a dialog. The keyboard button in the top bar lists shortcuts. Backward stepping selects an earlier snapshot from the completed trace, so it can recover the precise displayed state of speculative work before a branch recovery.
 
@@ -482,7 +482,7 @@ The comparison detects the first distinct issue, retire, cache, recovery, or fau
 | --- | --- | --- |
 | Dependencies | Compare the built-in serial source with the two-chain source | Both produce `R7 = 28`. Serial takes 20 cycles and retires 8. Two-chain takes 16 cycles and retires 9. Intermediate registers differ by construction |
 | Branch prediction | Compare the same loop with `taken` and `not-taken` | 26 vs. 41 cycles. Both retire 19. See the resolution and squash counts in section 8 |
-| Memory latency | Change miss latency from 8 to 16 | 24 vs. 32 cycles with identical architectural results and one hit plus one miss |
+| Memory latency | Run `load-overlap.asm` with miss latency 8 vs. 16 | 17 vs. 25 cycles. The multiply issues at cycle 7 in both runs. The final add issues at cycle 14 vs. 22 and produces `R5 = 10` in both |
 | ROB pressure | Compare a ROB of 4 entries against 16 | 25 vs. 19 cycles. In the four-entry run, `I05` first reports a full ROB at cycle 5. Both end with word 21 equal to 8 |
 | Parallel throughput | Change issue width from 2 to 1 | 17 vs. 18 cycles. Examine the cycle 5 pair and the shared consumers |
 

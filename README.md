@@ -36,6 +36,17 @@ npm start
 
 The production build packages the website, docs, samples, local server, and native executable into `dist/`. Build it on the target OS and CPU architecture. The server defaults to loopback and port 3000. Set `PORT` when starting another instance.
 
+## Deploy to Vercel
+
+1. Push the project to a Git repository and import it into Vercel.
+2. Select **Other** as the framework preset and use the folder containing `vercel.json` as the project root. Leave the Output Directory at its default.
+3. Select **Deploy**. The repository config runs `npm run build:vercel`. No environment variables are needed.
+
+The build compiles the C++20 simulator on Vercel's Linux build machine and bundles it in the Node.js function at `/api/simulate`. Vercel serves the web assets and sample catalog as static files. The build emits `.vercel/output/`. Run `npm run build:vercel` locally to inspect that package. For deployment from a Mac, import the repository or run `npx vercel` to build from source on Vercel. The local package contains a Mac executable.
+
+[Vercel project settings](https://vercel.com/docs/builds/configure-a-build) · [Build Output API](https://vercel.com/docs/build-output-api)
+
 - [Technical model and module diagram](docs/model.md)
+- [CycleScope handbook](docs/handbook.md)
 - [Sample programs](samples/)
 - [Engine regression tests](tests/engine.test.mjs)

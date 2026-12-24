@@ -75,4 +75,4 @@ The ISA has no exceptions beyond precise runtime faults, interrupts, privilege, 
 
 - **Dependencies** compares a serial sum to a sum split into two independent chains. Both compute the same value in R7. The app reports additional issue parallelism and observed completion cycles.
 - **Branch prediction** compares static predictions on the same loop. The app reports retired branch accuracy, squashed counts, and the first visible divergence.
-- **Memory latency** runs the same cold load with two miss latencies. The app identifies independent instructions issuing during the miss and the cycle when the dependent consumer can issue.
+- **Memory latency** runs [load-overlap.asm](../samples/load-overlap.asm) with two miss latencies. The multiply issues during the miss in both runs. The final add waits for the load result, so the longer miss pushes its issue from cycle 14 to cycle 22.

@@ -80,6 +80,26 @@ test('cold miss, hit, and conflict observe configured timing and committed store
   assert.equal(finish(conflict).metrics.cacheMisses, 3);
 });
 
+test('the memory case study overlaps independent work with both cache miss latencies', () => {
+  const program = source('load-overlap');
+  const fast = run(program, '--miss-latency', '8');
+  const slow = run(program, '--miss-latency', '16');
+  const timing = (trace, op) => trace.snapshots.flatMap(snapshot => snapshot.instructions)
+    .find(d => d.op === op && d.stage === 'Issue');
+  for (const trace of [fast, slow]) {
+    const load = timing(trace, 'LD');
+    const multiply = timing(trace, 'MUL');
+    const add = timing(trace, 'ADD');
+    assert.equal(trace.verified, true);
+    assert.equal(finish(trace).architecture.registers[5], 10);
+    assert.ok(load.issued < multiply.issued && multiply.issued < load.finish);
+    assert.ok(add.sources.some(operand => operand.producer === load.id));
+    assert.equal(add.issued, load.finish + 1);
+  }
+  assert.equal(timing(fast, 'MUL').issued, timing(slow, 'MUL').issued);
+  assert.equal(timing(slow, 'ADD').issued - timing(fast, 'ADD').issued, 8);
+});
+
 test('an address fault preserves older effects and prevents younger commits', () => {
   const trace = run('MOV R1, -1\nST [R0+2], R1\nLD R2, [R1]\nMOV R3, 21\nHALT\n');
   assert.equal(trace.outcome, 'fault');

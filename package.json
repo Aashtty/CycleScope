@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "make serve",
     "build": "make build",
+    "build:vercel": "make -B out/cyclescope && node tools/build-vercel.mjs",
     "start": "node dist/server.mjs",
     "test": "make test"
   },

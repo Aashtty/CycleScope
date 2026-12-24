@@ -3,7 +3,7 @@ import { cp, mkdir, stat } from 'node:fs/promises';
 const root = new URL('../', import.meta.url);
 const dist = new URL('dist/', root);
 await mkdir(new URL('out/', dist), { recursive: true });
-for (const path of ['web/', 'samples/', 'docs/', 'server.mjs', 'out/cyclescope']) {
+for (const path of ['web/', 'samples/', 'docs/', 'lib/', 'server.mjs', 'out/cyclescope']) {
   await cp(new URL(path, root), new URL(path, dist), { recursive: path.endsWith('/') });
 }
 const binary = await stat(new URL('out/cyclescope', dist));
