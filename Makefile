@@ -22,3 +22,9 @@ serve: out/cyclescope
 
 clean:
 	rm -rf out dist
+
+LLVM_CONFIG ?= llvm-config
+LLVM_RPATH = -Wl,-rpath,$$($(LLVM_CONFIG) --libdir)
+out/cyclescope-lower: compiler/cycle/lower.cpp engine/isa.cpp engine/isa.hpp
+	mkdir -p out
+	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -fexceptions -O2 compiler/cycle/lower.cpp engine/isa.cpp $$($(LLVM_CONFIG) --ldflags --system-libs --libs core irreader transformutils analysis passes) $(LLVM_RPATH) -o $@

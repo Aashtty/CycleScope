@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "make serve",
+    "dev:llvm": "make && node tools/dev-llvm.mjs",
     "build": "make build",
     "build:vercel": "make -B out/cyclescope && node tools/build-vercel.mjs",
     "llvm:worker": "node compiler/server.mjs",

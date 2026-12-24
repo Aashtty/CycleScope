@@ -1,4 +1,6 @@
-# CycleScope Compiler Lab
+# Archived x86-64 Compiler Lab prototype
+
+The product now uses the LLVM-to-CycleScope workflow. [C to CycleScope](c-to-cycle.md)
 
 Compiler Lab follows a C kernel through LLVM. Run A and Run B use the same source and x86-64 CPU target. Only the optimization level changes.
 
@@ -12,16 +14,12 @@ A vectorized block can process multiple source iterations. If you know the numbe
 
 ## Try it locally
 
-Install Clang and LLVM MCA, then run the worker and web server in separate terminals. For example, macOS with Homebrew LLVM:
+Install Clang and LLVM MCA, then start the worker and web server together. For example, macOS with Homebrew LLVM:
 
 ```sh
 brew install llvm
 llvm_bin="$(brew --prefix llvm)/bin"
-CLANG="$llvm_bin/clang" LLVM_MCA="$llvm_bin/llvm-mca" npm run llvm:worker
-```
-
-```sh
-LLVM_WORKER_URL=http://127.0.0.1:4020 npm run dev
+CLANG="$llvm_bin/clang" LLVM_MCA="$llvm_bin/llvm-mca" npm run dev:llvm
 ```
 
 Open [Compiler Lab](http://127.0.0.1:3000/#compiler). Paste a small C function or explicitly load the loop example. Compare **-O0** and **-O2**, then open **Optimization remarks**. Choose a loop block in each build if you want to study the generated work per repetition. The editor accepts freestanding C with up to 16 KiB of source. Use built-in types in place of library headers. Inline assembly makes block analysis unavailable for the affected compilation.

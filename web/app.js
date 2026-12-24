@@ -1,6 +1,6 @@
 import { icon } from './icons.js';
 import { analyzeTrace } from './analysis.js';
-import { mountCompilerLab } from './compiler.js';
+import { mountCycleCompiler } from './cycle-c.js';
 
 const $ = id => document.getElementById(id);
 const stageNames = ['Fetch', 'Decode', 'Rename', 'Dispatch', 'Issue', 'Execute', 'Writeback', 'Retire'];
@@ -368,7 +368,10 @@ function renderInspector(snapshot) {
   const kv = (label, value) => '<div class="inspector-kv"><span>' + label + '</span><strong>' + e(value) + '</strong></div>';
   const headline = '<div class="inspector-instruction ' + stageClass(d.stage) + '"><code>' +
     syntax(d.text) + '</code>' + tag(d.stage, d.stage) + '</div>';
+  const assemblyLine = state.sample?.cSource && state.sample.source.split('\n')[d.line - 1];
+  const cLine = /; C line (\d+)$/.exec(assemblyLine || '')?.[1];
   paint($('inspector'), headline + '<div class="inspector-info">' + kv('Functional unit', d.unit) +
+    (cLine ? kv('C source line', cLine) : '') +
     kv('Destination', d.dest >= 0 ? 'R' + d.archDest + ' → ' + pLabel(d.dest) : '—') +
     (d.result === null ? '' : kv('Result', d.result)) +
     (d.address === null ? '' : kv('Address', 'word ' + d.address + (d.cache ? ' · ' + d.cache : ''))) +
@@ -840,7 +843,7 @@ function renderGuide() {
     'It omits instruction caches, virtual memory, pipelined units, and memory disambiguation. Cycle counts come from this model.</p></article>';
 }
 
-const pageTitles = { simulation: 'Simulator', compare: 'Compare runs', analysis: 'Analyze my program', compiler: 'Compiler Lab', architecture: 'Model guide' };
+const pageTitles = { simulation: 'Simulator', compare: 'Compare runs', analysis: 'Analyze my program', compiler: 'C to CycleScope', architecture: 'Model guide' };
 function closeNavigation() {
   $('sidebar').classList.remove('open');
   $('nav-backdrop').hidden = true;
@@ -863,7 +866,39 @@ function route() {
   });
   if (state.page === 'compare') renderCompare();
   if (state.page === 'analysis') renderAnalysis();
-  if (state.page === 'compiler') mountCompilerLab($('compiler-view'));
+  if (state.page === 'compiler') mountCycleCompiler($('compiler-view'), {
+    run(assembly, title, cSource) {
+      location.hash = 'simulation';
+      return loadProgram({ id: 'custom', title, file: 'compiled.asm', source: assembly, cSource },
+        { ...state.config, cycles: 512 });
+    },
+    async compare(sources, container, current) {
+      const config = { ...state.config, cycles: 512 };
+      const traces = await Promise.all(sources.map(source => requestTrace(source, config)));
+      if (!current()) return;
+      const [off, on] = traces.map(trace => trace.snapshots.at(-1));
+      const finished = traces.every(trace => trace.outcome === 'halted');
+      const left = off.architecture.registers[7];
+      const right = on.architecture.registers[7];
+      const difference = on.cycle - off.cycle;
+      const timing = difference === 0 ? ' Both runs took ' + off.cycle + ' cycles.' :
+        ' Pass on finished ' + Math.abs(difference) + (Math.abs(difference) === 1 ? ' cycle ' : ' cycles ') +
+        (difference < 0 ? 'earlier.' : 'later.');
+      const split = divergence(...traces);
+      const stats = [off, on].map((snapshot, index) => [
+        ['Cycles', snapshot.cycle], ['IPC', ipc(snapshot).toFixed(2)],
+        ['Stall cycles', snapshot.metrics.stallCycles], ['Cache misses', snapshot.metrics.cacheMisses],
+        ['Return R7', traces[index].outcome === 'halted' ? snapshot.architecture.registers[7] : 'Partial run'],
+      ]);
+      comparisonResult(container, traces, ['Pass off', 'Pass on'], {
+        takeaway: finished ? (left === right ? 'Both versions returned ' + left + '.' :
+          'Pass off returned ' + left + '. Pass on returned ' + right + '. Their results differed.') + timing :
+          'At least one trace is incomplete. Inspect the recorded cycles and events.',
+        moments: split.cycle ? [{ cycle: split.cycle, title: 'First recorded difference', detail: split.summary }] : [],
+        stats,
+      });
+    },
+  });
   if (state.page === 'architecture') renderGuide();
   closeNavigation();
 }

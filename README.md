@@ -1,6 +1,6 @@
 # CycleScope
 
-CycleScope is an interactive model of a single out-of-order CPU core. Write assembly, step or scrub through its execution, and inspect the register mappings, issue decisions, functional units, and reorder buffer. Cycle counts are simulated.
+CycleScope is an interactive model of a single out-of-order CPU core. Write assembly or compile a small C program with Clang and LLVM, then step through the generated instructions and inspect what the CPU actually does. Cycle counts are simulated.
 
 ## Run locally
 
@@ -14,7 +14,7 @@ Open [http://127.0.0.1:3000](http://127.0.0.1:3000). The simulator opens on cycl
 
 **Analyze my program** explains waits and other events in the assembly you enter. If the trace points to a useful experiment, you can compare your original run with a second run that changes one simulator setting.
 
-**Compiler Lab** compiles your C kernel at two optimization levels. Explore LLVM IR, source-linked optimization remarks, and x86-64 block estimates with a separate LLVM worker. [Compiler Lab setup and deployment](docs/compiler-lab.md)
+**C to CycleScope** takes a supported C function through LLVM IR and CycleScope assembly into the existing simulator. The small-multiply toggle changes the displayed program. The comparison runs with the pass off and on under identical settings. The precompiled sample picker works even when the compiler is unavailable. [C subset and local compiler setup](docs/c-to-cycle.md)
 
 The website replays snapshots from the same executable as the command-line simulator. The local Node server serves the UI and passes assembly to that executable.
 
@@ -40,15 +40,36 @@ npm start
 
 The production build packages the website, docs, samples, local server, and native executable into `dist/`. Build it on the target OS and CPU architecture. The server defaults to loopback and port 3000. Set `PORT` when starting another instance.
 
+## What changed in the simulation
+
+| Sample | Small-multiply pass | Cycles | IPC | Stall cycles | Cache misses | R7 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Integer arithmetic | Off | 19 | 0.37 | 14 | 0 | 34 |
+| Integer arithmetic | On | 18 | 0.39 | 13 | 0 | 34 |
+| Array loop and branch | Off | 190 | 0.45 | 161 | 9 | 48 |
+| Array loop and branch | On | 187 | 0.46 | 159 | 9 | 48 |
+
+These results use the static sample outputs and default core widths and latencies, with a 512-cycle budget. The pass substitutes addition chains for selected small constant multiplies. It changes which execution units the program uses while producing the same return value. The simulator still has eight architectural registers, 64 memory words and a 128-instruction program limit.
+
+![C to CycleScope with source, LLVM IR, assembly and the simulated result comparison](docs/c-to-cycle.png)
+
+## Test the C lowerer
+
+Build the lowerer with a Clang and LLVM development toolchain, then run the trusted native equivalence fixtures and the LLVM pass test.
+
+```sh
+make out/cyclescope-lower LLVM_CONFIG=llvm-config
+node tests/cycle-native.mjs
+lit -v tests/lit
+```
+
+Set `CLANG` and `FILECHECK` if their executable names differ on your machine. The test fixtures run native only on the development machine. The public compile endpoint generates IR and assembly without running native user code.
+
 ## Deploy to Vercel
 
-1. Push the project to a Git repository and import it into Vercel.
-2. Select **Other** as the framework preset and use the folder containing `vercel.json` as the project root. Leave the Output Directory at its default.
-3. Select **Deploy**. The repository config runs `npm run build:vercel`. No environment variables are needed.
+Import the repository and deploy from its root. The repository selects Vercel's **Container Runtime** and builds the root Dockerfile. The frontend, LLVM compiler, and C++ simulator run in one Vercel deployment. Precompiled samples are shipped as static files. The build checks the final image payload against a 250 MB budget. No separate worker URL or paid add-on is required.
 
-The build compiles the C++20 simulator on Vercel's Linux build machine and bundles it in the Node.js function at `/api/simulate`. Vercel serves the web assets and sample catalog as static files. The build emits `.vercel/output/`. Run `npm run build:vercel` locally to inspect that package. For deployment from a Mac, import the repository or run `npx vercel` to build from source on Vercel. The local package contains a Mac executable.
-
-[Vercel project settings](https://vercel.com/docs/builds/configure-a-build) · [Build Output API](https://vercel.com/docs/build-output-api)
+A protected Hobby preview verified Debian Clang 19.1.7 compiling a fixed C function in 56 ms, with a 243,861,608-byte payload for the smoke-test image. Try the C workflow on the live site. [Live CycleScope](https://cyclescope-ivory.vercel.app/#compiler) · [Vercel Container Runtime](https://vercel.com/docs/functions/runtimes/container)
 
 - [Technical model and module diagram](docs/model.md)
 - [CycleScope handbook](docs/handbook.md)

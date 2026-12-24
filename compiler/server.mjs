@@ -1,13 +1,10 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
+import { pathToFileURL } from 'node:url';
 import { labJson, readLabBody } from '../lib/compiler-api.mjs';
 import { runLab, toolchain } from './llvm.mjs';
 
-const host = process.env.HOST || '127.0.0.1';
 const token = process.env.LLVM_WORKER_TOKEN;
-if (!token && host !== '127.0.0.1' && host !== '::1') {
-  throw new Error('Set LLVM_WORKER_TOKEN before exposing the compiler worker.');
-}
 const secret = Buffer.from('Bearer ' + (token ?? ''));
 let active = 0;
 
@@ -38,6 +35,13 @@ const server = createServer(async (request, response) => {
   }
 });
 server.requestTimeout = 28_000;
-server.listen(Number(process.env.PORT || 4020), host, () => {
-  console.log('CycleScope LLVM worker listening on port ' + server.address().port);
-});
+export function startWorker({ host = process.env.HOST || '127.0.0.1', port = Number(process.env.PORT || 4020) } = {}) {
+  if (!token && host !== '127.0.0.1' && host !== '::1') {
+    throw new Error('Set LLVM_WORKER_TOKEN before exposing the compiler worker.');
+  }
+  return server.listen(port, host, () => {
+    console.log('CycleScope LLVM worker listening on port ' + server.address().port);
+  });
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) startWorker();

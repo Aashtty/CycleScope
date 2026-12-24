@@ -161,3 +161,16 @@ test('bounded execution returns a reproducible partial trace for an infinite bra
   assert.equal(trace.verified, null);
   assert.equal(trace.snapshots.length, 25);
 });
+
+test('precompiled C samples run with the compiler offline and agree on the return value', () => {
+  const programs = JSON.parse(readFileSync(new URL('../web/cycle-samples.json', import.meta.url), 'utf8'));
+  for (const program of programs) {
+    assert.deepEqual(program.variants.map(variant => variant.enabled), [false, true]);
+    const values = program.variants.map(variant => {
+      const trace = run(variant.asm, '--cycles', '512');
+      assert.equal(trace.verified, true);
+      return finish(trace).architecture.registers[7];
+    });
+    assert.deepEqual(values, program.id === 'arithmetic' ? [34, 34] : [48, 48]);
+  }
+});
