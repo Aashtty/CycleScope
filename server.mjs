@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { loadSamples } from './lib/samples.mjs';
 import simulate from './lib/simulate.mjs';
+import compilerApi from './lib/compiler-api.mjs';
 
 const base = new URL('./', import.meta.url);
 const samples = await loadSamples();
@@ -10,9 +11,11 @@ const assets = new Map([
   ['/styles.css', ['web/styles.css', 'text/css; charset=utf-8']],
   ['/app.js', ['web/app.js', 'text/javascript; charset=utf-8']],
   ['/analysis.js', ['web/analysis.js', 'text/javascript; charset=utf-8']],
+  ['/compiler.js', ['web/compiler.js', 'text/javascript; charset=utf-8']],
   ['/icons.js', ['web/icons.js', 'text/javascript; charset=utf-8']],
   ['/favicon.svg', ['web/favicon.svg', 'image/svg+xml']],
   ['/model.md', ['docs/model.md', 'text/plain; charset=utf-8']],
+  ['/compiler.md', ['docs/compiler-lab.md', 'text/plain; charset=utf-8']],
 ]);
 
 function json(response, status, body) {
@@ -23,6 +26,7 @@ function json(response, status, body) {
 const server = createServer(async (request, response) => {
   const path = request.url?.split('?')[0];
   if (path === '/api/simulate') return simulate(request, response);
+  if (path === '/api/compiler') return compilerApi(request, response);
   if (request.method === 'GET' && path === '/api/samples') return json(response, 200, samples);
   if (request.method === 'GET' && assets.has(path)) {
     const [file, type] = assets.get(path);

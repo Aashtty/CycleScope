@@ -1,0 +1,6 @@
+**
+!compiler/
+!compiler/*.mjs
+!compiler/closed-filesystem.json
+!lib/
+!lib/compiler-api.mjs

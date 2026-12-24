@@ -12,7 +12,7 @@ out/cyclescope: $(ENGINE) $(HEADERS)
 	$(CXX) $(CXXFLAGS) $(ENGINE) -o $@
 
 test: out/cyclescope
-	node --test tests/engine.test.mjs
+	node --test tests/*.test.mjs
 
 build: out/cyclescope
 	node tools/build.mjs

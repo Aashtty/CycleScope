@@ -5,6 +5,7 @@ const root = new URL('../', import.meta.url);
 const output = new URL('.vercel/output/', root);
 const assets = new URL('static/', output);
 const simulator = new URL('functions/api/simulate.func/', output);
+const compiler = new URL('functions/api/compiler.func/', output);
 const binary = new URL('out/cyclescope', simulator);
 
 if (process.env.VERCEL === '1' && process.platform !== 'linux') {
@@ -18,10 +19,12 @@ const samples = await loadSamples();
 await rm(output, { recursive: true, force: true });
 await mkdir(new URL('out/', simulator), { recursive: true });
 await mkdir(new URL('lib/', simulator), { recursive: true });
+await mkdir(new URL('lib/', compiler), { recursive: true });
 await Promise.all([
   cp(new URL('web/', root), assets, { recursive: true }),
   cp(new URL('out/cyclescope', root), binary),
   cp(new URL('lib/simulate.mjs', root), new URL('lib/simulate.mjs', simulator)),
+  cp(new URL('lib/compiler-api.mjs', root), new URL('lib/compiler-api.mjs', compiler)),
 ]);
 await chmod(binary, 0o755);
 
@@ -31,6 +34,7 @@ async function json(file, data) {
 
 await Promise.all([
   cp(new URL('docs/model.md', root), new URL('model.md', assets)),
+  cp(new URL('docs/compiler-lab.md', root), new URL('compiler.md', assets)),
   json(new URL('samples.json', assets), samples),
   json(new URL('.vc-config.json', simulator), {
     runtime: 'nodejs24.x',
@@ -40,6 +44,15 @@ await Promise.all([
     shouldAddHelpers: false,
     supportsResponseStreaming: true,
     maxDuration: 15,
+  }),
+  json(new URL('.vc-config.json', compiler), {
+    runtime: 'nodejs24.x',
+    handler: 'lib/compiler-api.mjs',
+    launcherType: 'Nodejs',
+    architecture: process.arch === 'arm64' ? 'arm64' : 'x86_64',
+    shouldAddHelpers: false,
+    supportsResponseStreaming: true,
+    maxDuration: 30,
   }),
 ]);
 
@@ -52,6 +65,7 @@ await json(new URL('config.json', output), {
   ],
   overrides: {
     'model.md': { contentType: 'text/plain; charset=utf-8' },
+    'compiler.md': { contentType: 'text/plain; charset=utf-8' },
   },
 });
 

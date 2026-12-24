@@ -1,5 +1,6 @@
 import { icon } from './icons.js';
 import { analyzeTrace } from './analysis.js';
+import { mountCompilerLab } from './compiler.js';
 
 const $ = id => document.getElementById(id);
 const stageNames = ['Fetch', 'Decode', 'Rename', 'Dispatch', 'Issue', 'Execute', 'Writeback', 'Retire'];
@@ -839,7 +840,7 @@ function renderGuide() {
     'It omits instruction caches, virtual memory, pipelined units, and memory disambiguation. Cycle counts come from this model.</p></article>';
 }
 
-const pageTitles = { simulation: 'Simulator', compare: 'Compare runs', analysis: 'Analyze my program', architecture: 'Model guide' };
+const pageTitles = { simulation: 'Simulator', compare: 'Compare runs', analysis: 'Analyze my program', compiler: 'Compiler Lab', architecture: 'Model guide' };
 function closeNavigation() {
   $('sidebar').classList.remove('open');
   $('nav-backdrop').hidden = true;
@@ -862,6 +863,7 @@ function route() {
   });
   if (state.page === 'compare') renderCompare();
   if (state.page === 'analysis') renderAnalysis();
+  if (state.page === 'compiler') mountCompilerLab($('compiler-view'));
   if (state.page === 'architecture') renderGuide();
   closeNavigation();
 }
