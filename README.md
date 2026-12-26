@@ -1,77 +1,90 @@
 # CycleScope
 
-CycleScope is an interactive model of a single out-of-order CPU core. Write assembly or compile a small C program with Clang and LLVM, then step through the generated instructions and inspect what the CPU actually does. Cycle counts are simulated.
+**Write C or assembly and watch a CPU run it one cycle at a time.**
+
+CycleScope is an interactive C++20 simulator of a single out-of-order core. It lets you follow instructions as they issue, wait, execute, and retire. For C programs, Clang and LLVM produce assembly for the same simulated CPU you can control in the browser.
+
+[Open the simulator](https://cyclescope-ivory.vercel.app/) · [Try C to CycleScope](https://cyclescope-ivory.vercel.app/#compiler) · [Read the architecture guide](docs/model.md)
+
+## Try it in two minutes
+
+1. Open **C to CycleScope** and choose **Integer arithmetic** from the precompiled samples. Its C source, LLVM IR, and CycleScope assembly are ready to inspect.
+2. Select **Compare pass off and on**. Both runs return **34** in `R7`, and the version with the pass enabled finishes in **18 simulated cycles** instead of 19.
+3. Select **Open in simulator**. Step forward, rewind, or click an instruction to see what it was waiting for.
+
+[View the full screenshot](docs/c-to-cycle.png)
+
+<img src="docs/c-to-cycle.png" alt="CycleScope displaying the C source, LLVM IR, generated assembly, and pass comparison" width="720">
+
+## What you can explore
+
+| View | What it lets you inspect |
+| --- | --- |
+| **Simulator** | Fetch, decode, rename, dispatch, issue, execution, writeback, and retirement. Step or scrub through actual engine snapshots. Inspect the reorder buffer, issue queue, physical registers, branch recovery, and cache. |
+| **Analyze my program** | Assemble your own code and see which instructions waited and why. Jump to the relevant cycle or run a suggested comparison with one core setting changed. |
+| **C to CycleScope** | Compile a small C kernel, inspect the resulting LLVM IR and assembly, then run it on the simulated core. Trace generated instructions back to C source lines when debug locations are available. |
+| **Compare runs** | Compare cycle counts, IPC, stalls, and cache misses. Select a cycle to inspect the events in each run. |
+
+The workbench supports light and dark themes and remembers your choice.
+
+## How it works
+
+```mermaid
+flowchart LR
+    C["C kernel"] --> LLVM["Clang → LLVM IR"]
+    LLVM --> Lower["C++ lowerer · optional LLVM pass"]
+    Lower --> ASM["CycleScope assembly"]
+    Editor["Assembly editor"] --> ASM
+    ASM --> Engine["C++20 CPU simulator"]
+    Engine --> Trace["Cycle snapshots"]
+    Engine --> Check["Final-state check with an in-order interpreter"]
+    Trace --> UI["Browser workbench"]
+```
+
+The core models register renaming, out-of-order issue, and in-order retirement. Completed runs are checked against a sequential interpreter. The browser displays snapshots from the same engine used by the CLI.
+
+### One optimization, two traces
+
+The optional **small-multiply pass** lowers eligible multiplications by 2, 3, or 4 into short addition chains. This changes the dependency chain and moves work from the multiplier to the integer ALUs. The comparison holds the simulator settings fixed so you can see the effect of that one compiler change.
+
+| Program | Cycles off → on | IPC off → on | Stall cycles off → on | Cache misses off → on | Return value |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Integer arithmetic | 19 → 18 | 0.37 → 0.39 | 14 → 13 | 0 → 0 | 34 |
+| Array loop and branch | 190 → 187 | 0.45 → 0.46 | 161 → 159 | 9 → 9 | 48 |
+
+These measurements use the bundled programs, default core settings, and a 512-cycle trace budget. The timings are simulator output. The effect depends on the program and the configured latencies.
 
 ## Run locally
 
-Requires a C++20 compiler, Make, and Node.js 20 or later. The macOS Command Line Tools provide the compiler and Make. There are no npm dependencies.
+Install a C++20 compiler, Make, and Node.js 20 or later. On macOS, the Command Line Tools provide the compiler and Make. The web app has no npm dependencies.
 
 ```sh
 npm run dev
 ```
 
-Open [http://127.0.0.1:3000](http://127.0.0.1:3000). The simulator opens on cycle 8 of Independent execution so you can inspect live instructions immediately. Reset starts at cycle zero. Use the appearance control in the sidebar to switch between light and dark, and use Configuration to adjust the core or reduce motion.
+Open [http://127.0.0.1:3000](http://127.0.0.1:3000). The assembly simulator and precompiled C samples work with this setup. To compile your own C locally, install matching Clang and LLVM development tools and build the lowerer. [C compiler setup](docs/c-to-cycle.md#run-the-compiler-locally)
 
-**Analyze my program** explains waits and other events in the assembly you enter. If the trace points to a useful experiment, you can compare your original run with a second run that changes one simulator setting.
-
-**C to CycleScope** takes a supported C function through LLVM IR and CycleScope assembly into the existing simulator. The small-multiply toggle changes the displayed program. The comparison runs with the pass off and on under identical settings. The precompiled sample picker works even when the compiler is unavailable. [C subset and local compiler setup](docs/c-to-cycle.md)
-
-The website replays snapshots from the same executable as the command-line simulator. The local Node server serves the UI and passes assembly to that executable.
-
-## CLI
+The CLI is available on its own.
 
 ```sh
 make
-./out/cyclescope samples/parallel.asm
-./out/cyclescope samples/pressure.asm --rob-size 4 --issue-width 2 > pressure.json
-./out/cyclescope samples/branch.asm --predictor taken > branch.json
+./out/cyclescope samples/parallel.asm > /tmp/cyclescope-trace.json
 ./out/cyclescope --help
 ```
 
-Pass `-` or omit the file to read from standard input. A simulation result contains the configuration, snapshots starting at cycle zero, an outcome, and the interpreter verification result. Parse and configuration errors go to stderr with exit code 2. A simulated fault or cycle limit is represented in the JSON. Internal invariant or interpreter mismatches produce exit code 1.
+## Limits and verification
 
-## Test and build
+- The model has **one core, eight architectural registers, 48 physical registers, 64 memory words, and a 128-instruction program limit**. Runs have a configurable budget of up to 512 cycles.
+- The C frontend supports a documented subset centered on `int kernel(void)`, integer operations, locals, fixed arrays, and restricted conditions and loops. Arrays and register spills share the 64-word memory space. [Supported C and lowering rules](docs/c-to-cycle.md#supported-c)
+- The live compiler emits IR and CycleScope assembly. The C++ simulator executes that assembly in the model. Native equivalence tests use trusted fixtures locally.
+- `npm test` runs the engine and bundled-sample tests. The LLVM toolchain is needed for the separate native equivalence and `lit`/FileCheck checks. [Test commands](docs/c-to-cycle.md#test-and-regenerate-samples)
 
-```sh
-npm test
-npm run build
-npm start
-```
+## Deployment and documentation
 
-The production build packages the website, docs, samples, local server, and native executable into `dist/`. Build it on the target OS and CPU architecture. The server defaults to loopback and port 3000. Set `PORT` when starting another instance.
+The live app runs the frontend, compiler, and simulator together in one Vercel Hobby container built from the root Dockerfile. Precompiled samples are served as static files. [Deployment and smoke tests](docs/deployment.md)
 
-## What changed in the simulation
-
-| Sample | Small-multiply pass | Cycles | IPC | Stall cycles | Cache misses | R7 |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Integer arithmetic | Off | 19 | 0.37 | 14 | 0 | 34 |
-| Integer arithmetic | On | 18 | 0.39 | 13 | 0 | 34 |
-| Array loop and branch | Off | 190 | 0.45 | 161 | 9 | 48 |
-| Array loop and branch | On | 187 | 0.46 | 159 | 9 | 48 |
-
-These results use the static sample outputs and default core widths and latencies, with a 512-cycle budget. The pass substitutes addition chains for selected small constant multiplies. It changes which execution units the program uses while producing the same return value. The simulator still has eight architectural registers, 64 memory words and a 128-instruction program limit.
-
-![C to CycleScope with source, LLVM IR, assembly and the simulated result comparison](docs/c-to-cycle.png)
-
-## Test the C lowerer
-
-Build the lowerer with a Clang and LLVM development toolchain, then run the trusted native equivalence fixtures and the LLVM pass test.
-
-```sh
-make out/cyclescope-lower LLVM_CONFIG=llvm-config
-node tests/cycle-native.mjs
-lit -v tests/lit
-```
-
-Set `CLANG` and `FILECHECK` if their executable names differ on your machine. The test fixtures run native only on the development machine. The public compile endpoint generates IR and assembly without running native user code.
-
-## Deploy to Vercel
-
-Import the repository and deploy from its root. The repository selects Vercel's **Container Runtime** and builds the root Dockerfile. The frontend, LLVM compiler, and C++ simulator run in one Vercel deployment. Precompiled samples are shipped as static files. The build checks the final image payload against a 250 MB budget. No separate worker URL or paid add-on is required.
-
-A protected Hobby preview verified Debian Clang 19.1.7 compiling a fixed C function in 56 ms, with a 243,861,608-byte payload for the smoke-test image. Try the C workflow on the live site. [Live CycleScope](https://cyclescope-ivory.vercel.app/#compiler) · [Vercel Container Runtime](https://vercel.com/docs/functions/runtimes/container)
-
-- [Technical model and module diagram](docs/model.md)
-- [CycleScope handbook](docs/handbook.md)
-- [Sample programs](samples/)
-- [Engine regression tests](tests/engine.test.mjs)
+| Guide | Read it for |
+| --- | --- |
+| [Technical model](docs/model.md) | ISA semantics, pipeline timing, and engine invariants |
+| [C to CycleScope](docs/c-to-cycle.md) | Supported C, LLVM lowering, register allocation, and the optimization pass |
+| [CycleScope handbook](docs/handbook.md) | A guided introduction to assembly, CPU architecture, and trace debugging |

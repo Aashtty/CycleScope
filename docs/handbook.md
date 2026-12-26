@@ -46,11 +46,13 @@ Open [the local workbench](http://127.0.0.1:3000). It starts at cycle 8 of **Ind
 | Send assembly on standard input | `printf 'MOV R1, 7\nHALT\n' \| ./out/cyclescope -` |
 | Save a trace | `./out/cyclescope samples/parallel.asm > /tmp/cyclescope-parallel.json` |
 | Run the regression suite | `npm test` |
-| Package the production site | `npm run build` |
+| Package the local web app | `npm run build` |
 | Start the packaged site after the build | `npm start` |
 | Choose another local port | `PORT=3001 npm run dev` |
 
-The development and production servers both default to `127.0.0.1:3000`. Stop the first server or use a different port before starting the second. Build the native executable on the target OS and CPU architecture. [Project README](../README.md)
+The local development and packaged servers both default to `127.0.0.1:3000`. Stop the first server or use a different port before starting the second. Build the native executable on the target OS and CPU architecture. [Project README](../README.md)
+
+Choose **C to CycleScope** to use a precompiled sample or compile your own C with the optional LLVM toolchain. Both paths feed assembly to the same core. [C compiler guide](c-to-cycle.md)
 
 ## 2. CPU architecture from first principles
 
@@ -464,6 +466,7 @@ node --input-type=module -e '
 | Appearance | Switch light/dark themes. The browser remembers the choice locally |
 | Configuration | Adjust widths, buffers, resources, latencies, predictor, and cycle limit. Applying it generates a fresh trace. Reduced motion is available here and the interface respects the OS preference |
 | Compare runs | Run the same source under two visible configurations. Compare totals, select a timeline cell, and read the corresponding events |
+| C to CycleScope | Inspect the LLVM IR and generated assembly for a small C kernel. Open a generated program in the simulator or compare traces with the small-multiply pass off and on |
 | Analyze my program | Assemble your source to see recorded waits, cache misses, and branch recovery. Jump to a finding in the simulator, or run a suggested experiment with the same assembly and one adjusted setting |
 
 Keyboard controls include **Left Arrow** and **Right Arrow** for stepping, **Home** for reset, **Space** for run/pause when focus is outside a control that handles Space, and **Escape** to close a dialog. The keyboard button in the top bar lists shortcuts. Backward stepping selects an earlier snapshot from the completed trace, so it can recover the precise displayed state of speculative work before a branch recovery.
@@ -536,7 +539,9 @@ A long unit execution with nothing else waiting can consume cycles without addin
 
 ```mermaid
 flowchart LR
-    S["Assembly source"] --> A["C++ assembler"]
+    K["C kernel"] --> L["Clang and LLVM lowerer"]
+    L --> A["C++ assembler"]
+    S["Assembly source"] --> A
     A --> P["Decoded instructions"]
     P --> C["Timed C++ core"]
     P --> I["Sequential interpreter"]
@@ -545,7 +550,7 @@ flowchart LR
     C --> J["Cycle JSON"]
     V --> J
     J --> CLI["CLI standard output"]
-    J --> N["Node HTTP server"]
+    J --> N["HTTP API"]
     N --> B["Browser replay"]
 ```
 
@@ -558,7 +563,9 @@ flowchart LR
 | [engine/core.hpp](../engine/core.hpp) | Configurations, stage and unit types, dynamic instructions, and core state | `Config`, `Dynamic`, `Physical`, `Core` |
 | [engine/core.cpp](../engine/core.cpp) | Pipeline phases, allocation, scheduling, speculation, cache timing, and invariants | `Core::step()`, then the phase methods |
 | [engine/main.cpp](../engine/main.cpp) | CLI arguments and exit codes, JSON output, final-state check | `main()`, `run()`, `snapshot()` |
-| [server.mjs](../server.mjs) | Static assets, sample catalog, HTTP validation, launch of the native engine | `simulate()`, `engine()` |
+| [compiler/cycle/lower.cpp](../compiler/cycle/lower.cpp) | LLVM IR validation, optional pass, register allocation, and assembly emission | `Lowerer` and `SmallMultiplyPass` |
+| [server.mjs](../server.mjs) | Local routing for assets, assembly simulation, and C compilation | `/api/simulate` and `/api/cycle-compile` |
+| [deploy/cycle/main.go](../deploy/cycle/main.go) | Hosted API and file serving inside the Vercel container | `compile()` and `simulate()` |
 | [web/index.html](../web/index.html) | Workbench markup, dialogs, controls, and app views | Pipeline and transport markup |
 | [web/app.js](../web/app.js) | Trace fetch, render, playback, instruction history, comparison, theme settings | `requestTrace()`, `loadProgram()`, `render()`, `stepTo()` |
 | [web/styles.css](../web/styles.css) | Themes, layout, stage styling, viewport adaptations, reduced-motion rules | Theme variables and media queries |
@@ -600,7 +607,7 @@ The Node server preloads the sample catalog and source files when it starts. A s
 
 The browser parses that response once. `requestTrace()` builds a per-ID history index from the snapshots. `state.index` identifies the displayed snapshot, and `state.selected` identifies the inspected dynamic instruction. `stepTo()` updates the index and re-renders from the selected snapshot. Playback uses a timer, with a base delay of 675 ms divided by the selected speed. Changing an instruction's stage chip on screen shows the stage reported by C++. The temporary moving chip is visual transition state. Appearance and reduced-motion settings are kept in the browser's local storage.
 
-The Makefile compiles the three C++ source files into `out/cyclescope`. The production build copies the native executable, Node server, web assets, docs, and samples into `dist/`. npm is a command entry point for these Make and Node tasks. The production browser uses the same snapshot contract as development.
+The Makefile compiles the three C++ source files into `out/cyclescope`. The local package puts the native executable, Node server, web assets, docs, and samples in `dist/`. The live site builds the root Dockerfile, which packages the compiler and simulator together. Both servers use the same trace format. [Deployment guide](deployment.md)
 
 ## 14. Read the trace JSON and use the HTTP API
 
@@ -656,6 +663,8 @@ Event types currently include `predict`, `issue`, `stall`, `forward`, `retire`, 
 | `GET /` | Workbench HTML |
 | `GET /api/samples` | Sample metadata plus assembly text, for the simulator presets |
 | `POST /api/simulate` | Native trace for a JSON body with a `source` string and optional `config` object |
+| `POST /api/cycle-compile` | Generated LLVM IR and CycleScope assembly with the pass off and on for a JSON body containing C `source` |
+| `GET /cycle-samples.json` | Precompiled C samples with both IR and assembly variants |
 | `GET /model.md` | Compact technical notes as plain text |
 
 While the local server is running:
@@ -727,7 +736,7 @@ Run `npm test` from the repository root. It builds the native executable if need
 
 For debugging a suspected simulator bug, save the exact source and effective settings. Find the first cycle where your expected trace differs. Inspect the instruction ID, its producers, ROB head, and events. Compare final architectural state, then turn the minimal failing case into a regression. For a web-only problem, run the same program through the CLI and examine the response for `/api/simulate` in your browser's Network panel. When the API trace is correct, investigate the rendering layer or the selected cycle.
 
-To verify a release locally, run `npm test`, then `npm run build` and `npm start`. In the packaged site, try a forward/backward step, theme switch, parser error, successful custom program, configuration change, and comparison. Check layout in both themes at desktop and mobile sizes. The build outputs are excluded from version control by `.gitignore`. [Build files](../Makefile) · [Ignore rules](../.gitignore)
+To verify the local package, run `npm test`, then `npm run build` and `npm start`. In the packaged site, try a forward/backward step, theme switch, parser error, successful custom program, configuration change, and comparison. Check layout in both themes at desktop and mobile sizes. The build outputs are excluded from version control by `.gitignore`. [Build files](../Makefile) · [Ignore rules](../.gitignore)
 
 ## 16. Model boundaries and production CPUs
 

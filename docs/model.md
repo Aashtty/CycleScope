@@ -6,7 +6,10 @@ CycleScope models a single core and hardware thread with eight architectural and
 
 ```mermaid
 flowchart LR
-    Source[Assembly source] --> Parser[isa.cpp · assembler]
+    CSource[C kernel] --> Clang[Clang · LLVM IR]
+    Clang --> Lower[LLVM lowerer · CycleScope assembly]
+    Lower --> Parser[isa.cpp · assembler]
+    Source[Assembly source] --> Parser
     Parser --> Code[Decoded program]
     Code --> Core[core.cpp · out-of-order core]
     Code --> Interpreter[isa.cpp · in-order interpreter]
@@ -14,11 +17,13 @@ flowchart LR
     Core --> Final[Architectural comparison]
     Interpreter --> Final
     Snapshot --> CLI[Command-line output]
-    Snapshot --> Server[server.mjs · local HTTP API]
+    Snapshot --> Server[HTTP API · local Node or Vercel container]
     Server --> Browser[web/app.js · workbench and timeline]
 ```
 
 `isa.cpp` defines the language and architectural semantics. `core.cpp` models timing, speculation, and structure limits. `main.cpp` snapshots native state and verifies every halt and precise fault against the sequential interpreter. The browser can replay, scrub, and compare traces without advancing a simulated core of its own.
+
+The C frontend feeds generated assembly into the same assembler. See [the C guide](c-to-cycle.md) for the supported source language and the optional LLVM pass.
 
 ## Instruction set
 
